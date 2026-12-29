@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Energy GYM — إدارة سلسلة الجيم</title>
+<meta name="description" content="نظام إدارة سلسلة صالات Energy GYM — يعمل بدون إنترنت" />
+<meta name="theme-color" content="#0f172a" />
+<link rel="manifest" href="./manifest.webmanifest" />
+<link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon-180.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Energy GYM" />
+<link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+<div id="boot" class="boot">
+  <div class="boot-card">
+    <img src="./icons/icon.svg" alt="" width="72" height="72" />
+    <h1>Energy GYM</h1>
+    <p id="boot-msg">جارٍ تحميل النظام…</p>
+  </div>
+</div>
+<div id="app" class="app" hidden></div>
+<noscript><p class="noscript">هذا التطبيق يحتاج إلى تشغيل JavaScript.</p></noscript>
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>
