@@ -2006,10 +2006,10 @@ textarea.input { resize: vertical; }
   function cloudAuthErrorMessage(code, fallback = "") {
     const c = String(code || "");
     if (/EMAIL_NOT_FOUND|USER_NOT_FOUND|INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|INVALID_EMAIL/.test(c)) {
-      return "لا يوجد حساب سحابي بهذا الاسم، أو كلمة المرور غير صحيحة. إن كانت هذه أول مرة على هذا الجهاز فاضغط «إنشاء حساب سحابي»، وإلا فراجع كلمة المرور.";
+      return "كلمة المرور غير صحيحة لهذا الحساب.";
     }
     if (/EMAIL_EXISTS/.test(c)) {
-      return "هذا الاسم له حساب سحابي بالفعل — استخدم «تسجيل الدخول إلى السحابة» بدل إنشاء حساب جديد.";
+      return "هذا الاسم له حساب سحابي بالفعل — سجّل الدخول بكلمة المرور الصحيحة.";
     }
     if (/WEAK_PASSWORD/.test(c)) {
       return "كلمة المرور ضعيفة — Firebase يطلب 6 أحرف على الأقل. اكتب كلمة مرور من 6 أحرف أو أكثر.";
@@ -2859,7 +2859,7 @@ textarea.input { resize: vertical; }
         return { roleKey, roleName, owner: false };
       }
       throw new CloudError(
-        `هذا الحساب غير عضو في سلسلة «${gymId}». اطلب من المدير إضافة حسابك من شاشة المزامنة السحابية.`,
+        `لا توجد دعوة لهذا الحساب في سلسلة «${gymId}». اطلب من مالك السلسلة إضافة حسابك، ثم أعد المحاولة.`,
         "not_member"
       );
     }
@@ -4212,9 +4212,18 @@ textarea.input { resize: vertical; }
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       throw new ValidationError("أول دخول يحتاج إنترنت — وصّل الجهاز بالشبكة ثم أعد المحاولة.");
     }
+    // signIn ينشئ الحساب تلقائيًا إن لم يكن موجودًا، ثم يكمل. الفشل هنا يعني إما كلمة مرور خاطئة
+    // لحساب قائم، أو عدم وجود دعوة لهذا الاسم — وكل حالة لها رسالة مختلفة.
     const signIn = await cloud.signIn({ username, password });
     if (!signIn || !signIn.ok) {
       try { await cloud.signOut(); } catch (err) { /* تجاهل */ }
+      const code = String((signIn && signIn.code) || "");
+      if (/not_member|permission|denied/i.test(code)) {
+        throw new ValidationError(`لا توجد دعوة لهذا الحساب في السلسلة. اطلب من مالك السلسلة إضافة «${username}» ثم أعد المحاولة.`);
+      }
+      if (/EMAIL_EXISTS|INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND|USER_NOT_FOUND/.test(code)) {
+        throw new ValidationError("كلمة المرور غير صحيحة لهذا الحساب. إن كنت نسيتها فاطلب إعادة تعيينها من مالك السلسلة.");
+      }
       throw new ValidationError((signIn && signIn.message) || "أول دخول يحتاج إنترنت — تعذر الوصول إلى السحابة.");
     }
     try {
@@ -9861,35 +9870,10 @@ var module_default5 = {
           authMessage.hidden = !message;
           authMessage.textContent = message || "";
         };
-        const signUpButton = btn({
-          label: "إنشاء حساب سحابي",
-          variant: "default",
-          onClick: async () => {
-            showAuthError("");
-            const result = await cloud.signUp({
-              username: userField.get(),
-              password: passField.get(),
-              roleHint: { key: session.role.key, name: session.role.name }
-            });
-            if (!result.ok) {
-              showAuthError(result.message);
-              toast(result.message, "danger");
-              await renderState();
-              return;
-            }
-            showAuthError("");
-            toast(result.message, "success");
-            await renderAccount();
-            await renderState();
-            await renderMembers();
-            if (shell2 && shell2.updateStatus) shell2.updateStatus();
-          }
-        });
         const signInForm = form({
           fields: [userField, passField],
           submitLabel: "تسجيل الدخول إلى السحابة",
-          extraActions: [signUpButton],
-          note: "أول حساب يدخل إلى سلسلة جديدة يصبح مالكها. أي حساب آخر يحتاج دعوة من المالك من نفس الشاشة. أول مرة على هذا الجهاز؟ اضغط «إنشاء حساب سحابي» أولًا.",
+          note: "الدخول إلى السحابة من هنا للمالك فقط. الموظفون واللاعبون يدخلون من شاشة الدخول العادية باسمهم وكلمة مرورهم، ويُنشأ حسابهم السحابي تلقائيًا عند أول دخول.",
           onSubmit: async (values, helpers) => {
             showAuthError("");
             const result = await cloud.signIn({ username: values.username, password: values.password, roleHint: { key: session.role.key, name: session.role.name } });
@@ -9911,7 +9895,7 @@ var module_default5 = {
             title: "تسجيل الدخول إلى السحابة",
             subtitle: "الدخول إلى السحابة منفصل عن الدخول إلى التطبيق — التطبيق يعمل محليًا حتى بدون إنترنت",
             children: [
-              el("p", { class: "muted small", text: "أول مرة على هذا الجهاز؟ اضغط «إنشاء حساب سحابي» لإنشاء حساب لاسم مستخدم التطبيق. إن كان لك حساب بالفعل فاضغط «تسجيل الدخول إلى السحابة»." }),
+              el("p", { class: "muted small", text: "سجّل الدخول إلى السحابة بنفس اسم المستخدم وكلمة المرور الخاصة بك. هذا الجزء للمالك فقط؛ بقية المستخدمين يدخلون من شاشة الدخول العادية." }),
               signInForm.node,
               authMessage
             ]
@@ -10373,10 +10357,54 @@ var module_default5 = {
   }
 
   // ../energy-gym/js/modules/my/views.js
+  /**
+   * قبل عرض بوابة اللاعب: انتظر مزامنة جارية أو ابدأ واحدة، حتى لا تظهر شاشة فارغة
+   * ("لا يوجد تمرين" أو "ملف اللاعب غير موجود") قبل أن تصل بياناته من السحابة.
+   */
+  async function ensurePortalData(ctx2) {
+    const cloud = ctx2.cloud;
+    if (!cloud || typeof cloud.syncNow !== "function") return false;
+    if (typeof cloud.isConfigured === "function" && !cloud.isConfigured()) return false;
+    if (!cloud.auth || typeof cloud.auth.isSignedIn !== "function" || !cloud.auth.isSignedIn()) return false;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const started = Date.now();
+    while (cloud.running && Date.now() - started < 6000) await wait(150);
+    if (cloud.lastSyncAt) return true;
+    await Promise.race([cloud.syncNow({ reason: "portal", silent: true }), wait(6000)]);
+    return !!cloud.lastSyncAt;
+  }
   async function renderMy(ctx2, params, shell2) {
     const session = ctx2.session;
     const tab = ["subscription", "workout", "purchases", "alerts"].includes(params[0]) ? params[0] : "home";
-    const player = await selfPlayer(ctx2, session);
+    const portalSynced = await ensurePortalData(ctx2);
+    let player = null;
+    try {
+      player = await selfPlayer(ctx2, session);
+    } catch (err) {
+      const unlinked = !(session && session.user && session.user.playerId);
+      const reason = unlinked
+        ? "هذا الحساب غير مرتبط بملف لاعب. اطلب من الاستقبال ربط الحساب."
+        : portalSynced
+          ? "تعذر العثور على ملف لاعبك على هذا الجهاز. اضغط تحديث، ولو استمرت المشكلة اطلب من الاستقبال ربط الحساب."
+          : "لا يوجد اتصال بالسحابة الآن. اتصل بالإنترنت واضغط تحديث.";
+      return page({
+        title: "بوابتي",
+        subtitle: unlinked ? "الحساب غير مرتبط" : "جارٍ تجهيز بياناتك",
+        children: [
+          card({
+            title: unlinked ? "الحساب غير مرتبط بملف لاعب" : "جارٍ تجهيز بوابتك",
+            children: [
+              el("p", { class: "muted small", text: reason }),
+              el("button", { class: "btn", type: "button", text: "تحديث", onClick: async () => {
+                await ensurePortalData(ctx2);
+                if (shell2 && typeof shell2.refresh === "function") shell2.refresh();
+              } })
+            ]
+          })
+        ]
+      });
+    }
     const payments = await selfRows(ctx2, session, "payment");
     const sales = await selfRows(ctx2, session, "sale");
     const plans = await liveRows(ctx2, "plan");
@@ -10423,7 +10451,7 @@ var module_default5 = {
                   workout.title ? el("strong", { text: workout.title }) : null,
                   el("p", { class: "small", text: workout.text || "—", style: { whiteSpace: "pre-wrap" } })
                 ])
-              : el("p", { class: "muted small", text: "لم يكتب المدرب تمرينك بعد." })
+              : el("p", { class: "muted small", text: portalSynced ? "لم يكتب المدرب تمرينك بعد." : "جارٍ تحميل تمرينك من السحابة…" })
           ]
         }),
         card({
@@ -10493,7 +10521,7 @@ var module_default5 = {
             : "",
           children: workout && workout.text
             ? [el("p", { class: "small", text: workout.text, style: { whiteSpace: "pre-wrap", lineHeight: "1.9" } })]
-            : [el("p", { class: "muted small", text: "لم يكتب المدرب تمرينك بعد. اسأل مدربك ليسجّله لك." })]
+            : [el("p", { class: "muted small", text: portalSynced ? "لم يكتب المدرب تمرينك بعد. اسأل مدربك ليسجّله لك." : "جارٍ تحميل تمرينك من السحابة…" })]
         }),
         card({
           title: "المدرب المسؤول",
@@ -10670,7 +10698,12 @@ var module_default5 = {
     };
     startPolling();
     shell.start();
-    if (ctx.cloud) ctx.cloud.autostart();
+    if (ctx.cloud) {
+      ctx.cloud.autostart();
+      if (ctx.cloud.auth && typeof ctx.cloud.auth.isSignedIn === "function" && ctx.cloud.auth.isSignedIn() && !ctx.cloud.lastSyncAt) {
+        ctx.cloud.syncNow({ reason: "login", silent: true });
+      }
+    }
   }
   function sessionStore() {
     try {
