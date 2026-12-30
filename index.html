@@ -1338,6 +1338,13 @@ textarea.input { resize: vertical; }
         { key: "sync.export", label: "تصدير حزمة المزامنة" },
         { key: "sync.import", label: "استيراد واستبدال/دمج البيانات" }
       ]
+    },
+    {
+      key: "self",
+      label: "بوابة اللاعب",
+      items: [
+        { key: "self.view", label: "عرض بيانات اللاعب نفسه فقط: اشتراكه وتمارينه ومشترياته ومستحقاته" }
+      ]
     }
   ];
   var ALL_PERMISSIONS = PERMISSION_GROUPS.flatMap((g) => g.items.map((i) => i.key));
@@ -1463,6 +1470,13 @@ textarea.input { resize: vertical; }
         "inventory.view",
         "stock.count"
       ])
+    },
+    {
+      key: "player",
+      name: "لاعب",
+      description: "يدخل اللاعب ليرى اشتراكه وتمرينه ومشترياته ومستحقاته فقط — ولا يرى بيانات أي لاعب آخر ولا أي شاشة إدارية.",
+      system: true,
+      permissions: grant(["self.view"])
     }
   ];
   function buildRoleRecords(now) {
@@ -1497,6 +1511,35 @@ textarea.input { resize: vertical; }
   function requireSuperAdmin(session, permission = "super_admin.only") {
     if (!isSuperAdmin(session)) throw new PermissionError(permission, "هذه العملية متاحة للسوبر أدمن فقط");
     return true;
+  }
+
+  // ---------------------------------------------------------------- أسطح المطوّر
+  /**
+   * مالك السلسلة بحسب وثيقة العضوية التي يقرأها التطبيق من السحابة:
+   * gyms/{gymId}/members/{uid} بالدور super_admin مع owner=true (وهي نفسها أساس meta/owner).
+   * الحكم يتبع الوثيقة لا اسم حساب ولا بريدًا، فيظل صحيحًا لو تغيّر الحساب.
+   */
+  function cloudOwnerMembership(service) {
+    if (!service) return null;
+    const auth = service.auth;
+    const state = auth && auth.state;
+    if (!auth || typeof auth.isSignedIn !== "function" || !auth.isSignedIn() || !state) return null;
+    const gymId = service.config && service.config.gymId;
+    if (!gymId || state.gymId !== gymId) return null;
+    if (state.roleKey !== "super_admin" || state.owner !== true) return null;
+    return state;
+  }
+  /**
+   * هل يرى هذا الحساب الأسطح التطويرية؟ (إعدادات Firebase، المفاتيح، عدادات المزامنة، التصدير الخام)
+   * شرطان معًا: الحساب المحلي نفسه سوبر أدمن، والعضوية السحابية على هذا الجهاز مالك السلسلة.
+   * فلا يكفي أن يكون الجهاز مسجّلًا بحساب المالك ليأخذ الموظف الذي يدخل عليه أسطح المطوّر.
+   */
+  function isDeveloperSurface(ctx2) {
+    if (!ctx2 || !ctx2.session || !isSuperAdmin(ctx2.session)) return false;
+    const service = ctx2.cloud;
+    if (!service) return true;
+    if (typeof service.isConfigured === "function" && !service.isConfigured()) return true;
+    return !!cloudOwnerMembership(service);
   }
 
   // ../energy-gym/js/core/auth.js
@@ -1536,10 +1579,9 @@ textarea.input { resize: vertical; }
     /** تهيئة أولية: الأدوار + حساب السوبر أدمن الافتراضي */
     async ensureBootstrap() {
       const roles = await this.roles();
-      if (!roles.length) {
-        const records = buildRoleRecords(nowISO());
-        await this.storage.bulkPut("role", records);
-      }
+      const builtins = buildRoleRecords(nowISO());
+      const missing = roles.length ? builtins.filter((role) => !roles.some((existing) => existing.id === role.id)) : builtins;
+      if (missing.length) await this.storage.bulkPut("role", missing);
       const users = await this.users();
       if (!users.length) {
         const allRoles = await this.roles();
@@ -1765,8 +1807,16 @@ textarea.input { resize: vertical; }
     /** كل السجلات التي تحتاج دفعًا */
     async pendingRecords() {
       const out = [];
-      const types = await this.storage.getMeta("knownTypes", null);
-      const list = types || ["user", "role", "branch", "system", "plan", "player", "attendance", "payment", "item", "sale", "stockcount", "expense", "expensecategory", "productcategory", "audit", "conflict"];
+      const stored = await this.storage.getMeta("knownTypes", null);
+      const list = Array.isArray(stored) && stored.length
+        ? stored.slice()
+        : ["user", "role", "branch", "system", "plan", "player", "attendance", "payment", "item", "sale", "stockcount", "expense", "expensecategory", "productcategory", "audit", "conflict"];
+      // أي كيان مسجّل حديثًا (مثل التمارين) يجب أن يُرفع دون تعديل هذه القائمة يدويًا
+      try {
+        for (const type of entityTypes()) if (!list.includes(type)) list.push(type);
+      } catch (err) {
+        // لا شيء
+      }
       for (const type of list) {
         const rows = await this.storage.getAll(type);
         for (const row of rows) {
@@ -2266,7 +2316,15 @@ textarea.input { resize: vertical; }
       const documents = Array.isArray(json.documents) ? json.documents : [];
       return documents.map((doc) => ({ id: fsDocId(doc.name), fields: fsDecodeFields(doc.fields) }));
     }
-    async runQuery(collectionId, gymId, options, token) {
+    /** مسار السجلات: جذر المشروع باسم `${gymId}__${type}` — مكان واحد يبني كل مسارات القراءة والكتابة */
+    recordCollection(gymId, type) {
+      return `${gymId}__${type}`;
+    }
+    recordPath(gymId, type, id) {
+      return `${this.recordCollection(gymId, type)}/${id}`;
+    }
+    async runQuery(type, gymId, options, token) {
+      const collectionId = this.recordCollection(gymId, type);
       const { sinceMs = null, limit = CLOUD_PULL_LIMIT } = options || {};
       const structuredQuery = {
         from: [{ collectionId }],
@@ -2288,7 +2346,7 @@ textarea.input { resize: vertical; }
         token,
         body: {
           structuredQuery,
-          parent: `projects/${this.projectId}/databases/(default)/documents/gyms/${gymId}`
+          parent: `projects/${this.projectId}/databases/(default)/documents`
         }
       });
       const rows = Array.isArray(json) ? json : [];
@@ -2968,7 +3026,7 @@ textarea.input { resize: vertical; }
         const deletedMs = record.deletedAt ? cloudMsFromIso(record.deletedAt) || null : null;
         try {
           await this.rest.patchDoc(
-            `gyms/${gymId}/${record.type}/${record.id}`,
+            this.rest.recordPath(gymId, record.type, record.id),
             fsEncodeFields({ updatedAt: updatedMs, deletedAt: deletedMs, data: clean }),
             token
           );
@@ -3461,6 +3519,7 @@ textarea.input { resize: vertical; }
       return ctx2.settings;
     };
     ctx2.saveSettings = async (patch) => {
+      requirePermission(ctx2.session, "settings.manage");
       ctx2.settings = { ...ctx2.settings || {}, ...patch };
       await adapter.setMeta("settings", ctx2.settings);
       await events.emit("settings.changed", { settings: ctx2.settings });
@@ -3507,6 +3566,8 @@ textarea.input { resize: vertical; }
       const items = [];
       for (const mod of this.modules) {
         for (const item of mod.nav) {
+          if (Array.isArray(item.hideFor) && session && session.role && item.hideFor.includes(session.role.key)) continue;
+          if (Array.isArray(item.onlyFor) && !(session && session.role && item.onlyFor.includes(session.role.key))) continue;
           if (!item.permission || can2(session, item.permission)) {
             items.push({ ...item, moduleId: mod.id });
           }
@@ -3947,7 +4008,7 @@ textarea.input { resize: vertical; }
         ]),
         this.navHost,
         el("div", { class: "sidebar-foot" }, [
-          el("span", { class: "muted small", text: `الإصدار ${this.ctx.schemaVersion} — بيانات محلية` })
+          el("span", { class: "muted small", text: isDeveloperSurface(this.ctx) ? `الإصدار ${this.ctx.schemaVersion} — بيانات محلية` : "بيانات محلية" })
         ])
       ]);
       const topbar = el("header", { class: "topbar" }, [
@@ -3972,6 +4033,16 @@ textarea.input { resize: vertical; }
       const pill = document.getElementById("net-status");
       if (!pill) return;
       const online = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+      const developer = isDeveloperSurface(this.ctx);
+      const cloud = this.ctx.cloud && this.ctx.cloud.status ? this.ctx.cloud.status() : null;
+      if (!developer) {
+        // للمستخدم العادي: حالة الاتصال فقط، بلا عدادات ولا تفاصيل داخلية
+        const syncing = !!(cloud && cloud.configured && cloud.state === "syncing");
+        pill.textContent = syncing ? "جاري المزامنة…" : online ? "متصل" : "بدون إنترنت";
+        pill.className = `status-pill ${syncing ? "syncing" : online ? "online" : "offline"}`;
+        pill.title = online ? "البيانات محفوظة على هذا الجهاز وتتزامن تلقائيًا" : "بدون إنترنت — البيانات محفوظة على هذا الجهاز";
+        return;
+      }
       let pending = 0;
       try {
         const counts = await this.ctx.sync.counts();
@@ -3979,7 +4050,6 @@ textarea.input { resize: vertical; }
       } catch (err) {
         pending = 0;
       }
-      const cloud = this.ctx.cloud && this.ctx.cloud.status ? this.ctx.cloud.status() : null;
       let text = `${online ? "متصل" : "بدون إنترنت"} · ${pending} بانتظار المزامنة`;
       let tone = online ? "online" : "offline";
       if (cloud && cloud.configured) {
@@ -4105,6 +4175,15 @@ textarea.input { resize: vertical; }
         return this.renderRoute();
       }
       const { route, module, params } = match;
+      if (isPlayerSession(this.ctx.session) && module.id !== "my") {
+        window.location.hash = "#/my";
+        return;
+      }
+      if (!isPlayerSession(this.ctx.session) && module.id === "my") {
+        const fallbackPath = this.registry.defaultRoute(this.ctx.session, can);
+        window.location.hash = `#/${fallbackPath || "dashboard"}`;
+        return;
+      }
       this.currentPath = route.path;
       this.setActiveNav(route.path);
       const titleNode = document.getElementById("topbar-title");
@@ -4325,7 +4404,7 @@ textarea.input { resize: vertical; }
           btn({ label: "بيع منتج", onClick: () => shell2.navigate("inventory/sales") }),
           btn({ label: "جرد يومي", onClick: () => shell2.navigate("inventory/stockcount") }),
           btn({ label: "مصروف جديد", onClick: () => shell2.navigate("expenses") }),
-          btn({ label: "إعدادات المزامنة", onClick: () => shell2.navigate("settings") })
+          isDeveloperSurface(ctx2) ? btn({ label: "إعدادات المزامنة", onClick: () => shell2.navigate("settings") }) : null
         ])] })
       ]
     });
@@ -5755,6 +5834,15 @@ textarea.input { resize: vertical; }
       out.totalSessions = Math.max(0, Math.round(toNumber(out.totalSessions, 0)));
       out.usedSessions = Math.max(0, Math.round(toNumber(out.usedSessions, 0)));
       out.notes = String(out.notes || "").trim();
+      out.coachName = String(out.coachName || "").trim();
+      const workout = out.workout && typeof out.workout === "object" ? out.workout : null;
+      out.workout = workout ? {
+        title: String(workout.title || "").trim(),
+        text: String(workout.text || "").trim(),
+        coachId: workout.coachId ? String(workout.coachId) : null,
+        coachName: String(workout.coachName || "").trim(),
+        updatedAt: workout.updatedAt || null
+      } : null;
       out.instalments = (Array.isArray(out.instalments) ? out.instalments : []).map((i) => ({
         id: i.id || newId("inst"),
         dueDate: i.dueDate ? dayKey(i.dueDate) : dayKey(/* @__PURE__ */ new Date()),
@@ -5801,6 +5889,69 @@ textarea.input { resize: vertical; }
       return out;
     }
   });
+  var workoutEntity = defineEntity({
+    type: "workout",
+    label: "تمرين",
+    module: "players",
+    scope: "branch",
+    permissions: { read: "player.view", create: "player.edit", update: "player.edit", delete: "player.edit" },
+    validate(input) {
+      const out = { ...input };
+      out.playerId = requiredText(out.playerId, "playerId", "اللاعب");
+      out.title = String(out.title || "").trim() || "تمرين";
+      out.text = String(out.text || "").trim();
+      if (!out.text) throw Object.assign(new Error("اكتب التمرين"), { field: "text" });
+      out.coachId = out.coachId ? String(out.coachId) : null;
+      out.coachName = String(out.coachName || "").trim();
+      out.at = out.at ? new Date(out.at).toISOString() : nowISO();
+      out.branchId = String(out.branchId || "") || null;
+      return out;
+    }
+  });
+  var WorkoutRepository = class extends BaseRepository {
+    constructor(ctx2) {
+      super(ctx2, "workout");
+    }
+    /** تمارين لاعب واحد — للمدرب وصاحب الملف فقط */
+    async listFor(session, playerId) {
+      requirePermission(session, "player.view");
+      const rows = await this.list(session, { where: (row) => row.playerId === playerId });
+      return sortBy(rows, (row) => row.at, "desc");
+    }
+    /** التمرين الحالي: الأحدث تاريخًا */
+    async currentFor(session, playerId) {
+      const rows = await this.listFor(session, playerId);
+      return rows[0] || null;
+    }
+    async save(session, playerId, { id, title, text, at } = {}) {
+      requirePermission(session, "player.edit");
+      const player = await this.ctx.repos.get("player").rawGet(playerId);
+      if (!player) throw new ValidationError("اللاعب غير موجود");
+      const coach = session && session.user ? session.user : null;
+      const payload = {
+        playerId,
+        branchId: player.branchId,
+        title,
+        text,
+        at: at || nowISO(),
+        coachId: coach ? coach.id : null,
+        coachName: coach ? coach.displayName || coach.username : ""
+      };
+      if (id) {
+        const existing = await this.rawGet(id);
+        if (!existing) throw new ValidationError("التمرين غير موجود");
+        if (existing.playerId !== playerId) throw new PermissionError("player.edit", "التمرين لا يخص هذا اللاعب");
+        return this.update(session, id, { ...existing, ...payload }, { details: "تعديل تمرين" });
+      }
+      return this.create(session, payload);
+    }
+    async removeWorkout(session, playerId, id) {
+      requirePermission(session, "player.edit");
+      const existing = await this.rawGet(id);
+      if (!existing || existing.playerId !== playerId) throw new ValidationError("التمرين غير موجود");
+      return this.remove(session, id);
+    }
+  };
   var PlayerRepository = class extends BaseRepository {
     constructor(ctx2) {
       super(ctx2, "player");
@@ -5849,6 +6000,22 @@ textarea.input { resize: vertical; }
         agreedPrice: agreedPrice !== void 0 && agreedPrice !== "" ? round2(toNumber(agreedPrice, 0)) : plan ? plan.price : player.agreedPrice
       }, { details: `تجديد اشتراك — ${plan ? plan.name : "بدون نوع"} — ${sessions} جلسة` });
       await this.ctx.events.emit("player.renewed", { record: updated, session });
+      return updated;
+    }
+    /** يكتب المدرب تمرين اللاعب — يُقرأ في بوابة اللاعب للعرض فقط */
+    async setWorkout(session, playerId, { title, text } = {}) {
+      requirePermission(session, "player.edit");
+      const player = await this.rawGet(playerId);
+      if (!player) throw new ValidationError("اللاعب غير موجود");
+      const workout = {
+        title: String(title || "").trim(),
+        text: String(text || "").trim(),
+        coachId: session && session.user ? session.user.id : null,
+        coachName: session && session.user ? session.user.displayName || session.user.username : "",
+        updatedAt: nowISO()
+      };
+      const updated = await this.update(session, playerId, { ...player, workout }, { details: "تحديث تمرين اللاعب" });
+      await this.ctx.events.emit("player.workout", { record: updated, session });
       return updated;
     }
     async logAttendance(session, playerId, { at, note } = {}) {
@@ -6030,13 +6197,14 @@ textarea.input { resize: vertical; }
         field({ name: "endDate", label: "نهاية الاشتراك", type: "date", value: player ? player.endDate : "", hint: "اتركه فارغًا ليُحسب من نوع الاشتراك" }),
         field({ name: "agreedPrice", label: "قيمة الاشتراك المتفق عليها", type: "number", min: 0, step: 0.01, value: player ? player.agreedPrice : "", hint: "اتركه فارغًا ليُؤخذ من نوع الاشتراك" }),
         field({ name: "totalSessions", label: "عدد الجلسات", type: "number", min: 0, step: 1, value: player ? player.totalSessions : "", hint: "0 = غير محدود" }),
+        field({ name: "coachName", label: "المدرب المسؤول", value: player ? player.coachName || "" : "", hint: "الاسم الذي سيظهر للاعب في شاشة تمرينه" }),
         field({ name: "notes", label: "ملاحظات", type: "textarea", value: player ? player.notes : "" }),
         field({ name: "active", label: "الاشتراك مفعّل", type: "checkbox", value: player ? player.active !== false : true })
       ],
       submitLabel: player ? "حفظ التعديلات" : "تسجيل اللاعب",
       onCancel: () => dialog.close(),
       onSubmit: async (values) => {
-        const payload = { ...values, instalments: editor.get() };
+        const payload = { ...(player || {}), ...values, instalments: editor.get() };
         if (payload.endDate === "") delete payload.endDate;
         if (payload.agreedPrice === "") delete payload.agreedPrice;
         if (payload.totalSessions === "") delete payload.totalSessions;
@@ -6285,6 +6453,112 @@ textarea.input { resize: vertical; }
       }) : null,
       can(session, "payment.add") ? btn({ label: "دفعة جديدة", variant: "primary", onClick: openPaymentForm }) : null
     ].filter(Boolean);
+    async function openWorkoutForm() {
+      const titleField = field({ name: "title", label: "عنوان التمرين", value: player.workout ? player.workout.title || "" : "", placeholder: "مثال: يوم دفع — صدر وكتف" });
+      const textField = field({ name: "text", label: "التمرين", type: "textarea", rows: 10, value: player.workout ? player.workout.text || "" : "", hint: "كل سطر تمرين أو مجموعة. اللاعب يراها كما تكتبها ولا يستطيع تعديلها." });
+      const coachField = field({ name: "coachName", label: "المدرب المسؤول", value: player.coachName || (session.user.displayName || session.user.username), hint: "يظهر للاعب بجانب التمرين" });
+      const dialog = modal({
+        title: `تمرين ${player.name}`,
+        wide: true,
+        children: [form({
+          fields: [titleField, textField, coachField],
+          submitLabel: "حفظ التمرين",
+          onCancel: () => dialog.close(),
+          onSubmit: async (values) => {
+            try {
+              await repo.setWorkout(session, player.id, { title: values.title, text: values.text });
+              if (values.coachName && values.coachName !== player.coachName) {
+                await repo.update(session, player.id, { ...player, coachName: values.coachName });
+              }
+              toast("تم حفظ التمرين — ظاهر الآن في بوابة اللاعب", "success");
+              dialog.close();
+              shell2.refresh();
+            } catch (err) {
+              toast(err.message, "danger");
+            }
+          }
+        }).node]
+      });
+    }
+    let currentWorkout = null;
+    try {
+      currentWorkout = await ctx2.repos.get("workout").currentFor(session, player.id);
+    } catch (err) {
+      currentWorkout = null;
+    }
+    const workout = currentWorkout || player.workout || null;
+    const workoutCard = card({
+      title: "التمرين الحالي",
+      subtitle: workout
+        ? `${workout.title || "تمرين"} — ${dateTimeText(workout.at || workout.updatedAt)}${workout.coachName ? " — " + workout.coachName : ""}`
+        : "لم يُكتب تمرين لهذا اللاعب بعد",
+      actions: can(session, "player.edit") ? [btn({ label: "إدارة التمارين", variant: "ghost", onClick: () => shell2.navigate(`workouts/${player.id}`) })] : [],
+      children: workout && (workout.title || workout.text)
+        ? [
+            workout.title ? el("strong", { text: workout.title }) : null,
+            el("p", { class: "small", text: workout.text || "—", style: { whiteSpace: "pre-wrap", lineHeight: "1.9" } }),
+            el("p", { class: "muted small", text: "اللاعب يرى هذا التمرين في شاشته ولا يستطيع تعديله." })
+          ].filter(Boolean)
+        : [el("p", { class: "muted small", text: "اكتب تمرين اللاعب ليظهر في بوابته على هاتفه." })]
+    });
+    let accountCard = null;
+    if (can(session, "user.manage")) {
+      const allUsers = await ctx2.storage.getAll("user");
+      const linked = (allUsers || []).find((u) => !u.deleted && u.playerId === player.id) || null;
+      const roleRows = await ctx2.repos.get("role").listAll(session);
+      const playerRole = roleRows.find((r) => r.key === "player") || null;
+      const openAccountForm = (mode) => {
+        const userField = field({ name: "username", label: "اسم دخول اللاعب", value: linked ? linked.username : "", required: true, hint: "اللاعب يدخل به من شاشة الدخول العادية" });
+        const passField = field({ name: "password", label: "كلمة المرور", type: "password", required: true, hint: "8 أحرف على الأقل — سلّمها للاعب" });
+        const dialog2 = modal({
+          title: mode === "create" ? `حساب دخول — ${player.name}` : `كلمة مرور جديدة — ${player.name}`,
+          children: [form({
+            fields: mode === "create" ? [userField, passField] : [passField],
+            submitLabel: mode === "create" ? "إنشاء الحساب" : "تعيين كلمة المرور",
+            onCancel: () => dialog2.close(),
+            onSubmit: async (values) => {
+              try {
+                if (mode === "create") {
+                  if (!playerRole) throw new Error("دور «لاعب» غير موجود — أعد تحميل التطبيق");
+                  await ctx2.repos.get("user").createWithPassword(session, {
+                    username: values.username,
+                    displayName: player.name,
+                    phone: player.phone,
+                    roleId: playerRole.id,
+                    branchIds: [player.branchId],
+                    active: true,
+                    playerId: player.id
+                  }, values.password);
+                  toast("تم إنشاء حساب اللاعب — سلّمه اسم الدخول وكلمة المرور", "success");
+                } else {
+                  await ctx2.repos.get("user").resetPassword(session, linked.id, values.password);
+                  toast("تم تعيين كلمة مرور جديدة", "success");
+                }
+                dialog2.close();
+                shell2.refresh();
+              } catch (err) {
+                toast(err.message, "danger");
+              }
+            }
+          }).node]
+        });
+      };
+      accountCard = card({
+        title: "بوابة اللاعب",
+        subtitle: linked ? `يدخل باسم ${linked.username} ويرى بياناته فقط` : "لا يوجد حساب دخول لهذا اللاعب بعد",
+        actions: linked ? [btn({ label: "كلمة مرور جديدة", variant: "ghost", onClick: () => openAccountForm("reset") })] : [],
+        children: linked
+          ? [el("div", { class: "grid cols-2" }, [
+              kv("اسم الدخول", linked.username),
+              kv("الحساب", linked.active === false ? "موقوف" : "مفعّل")
+            ]),
+            el("p", { class: "muted small", text: "يرى اللاعب اشتراكه وتمرينه ومشترياته ومستحقاته فقط — لا شاشات إدارية ولا بيانات لاعبين آخرين." })]
+          : [
+              el("p", { class: "muted small", text: "أنشئ حساب دخول ليستخدمه اللاعب على هاتفه ويرى اشتراكه وتمرينه ومستحقاته." }),
+              el("div", { class: "row-actions" }, [btn({ label: "إنشاء حساب دخول", variant: "primary", onClick: () => openAccountForm("create") })])
+            ]
+      });
+    }
     const paymentColumns = [
       { key: "at", label: "التاريخ", render: (row) => dateTimeText(row.at) },
       { key: "kind", label: "النوع", render: (row) => (PAYMENT_KINDS.find((k) => k.key === row.kind) || {}).label || row.kind },
@@ -6348,6 +6622,8 @@ textarea.input { resize: vertical; }
           statCard({ label: "المدفوع", value: money(financials.paid, currency), tone: "success" }),
           statCard({ label: "المتأخر", value: money(financials.outstanding, currency), tone: financials.outstanding > 0 ? "warn" : "default" })
         ]),
+        accountCard,
+        workoutCard,
         card({
           title: "بيانات اللاعب",
           children: [el("div", { class: "grid cols-3" }, [
@@ -6779,7 +7055,94 @@ textarea.input { resize: vertical; }
   var PLAYER_CSV_FILENAME_PREFIX = "energy-gym-players";
 
   // ../energy-gym/js/modules/players/module.js
-  var module_default5 = {
+    async function renderWorkouts(ctx2, params, shell2) {
+    const session = ctx2.session;
+    const playerRepo = ctx2.repos.get("player");
+    const workoutRepo = ctx2.repos.get("workout");
+    const players = await playerRepo.list(session, { sortKey: "name", sortDir: "asc" });
+    if (!players.length) {
+      return page({ title: "التمارين", children: [emptyState("سجّل لاعبًا أولًا لتكتب له تمرينًا.")] });
+    }
+    const selectedId = params[0] || players[0].id;
+    const player = players.find((p) => p.id === selectedId) || players[0];
+    const host = el("div", { class: "stack" });
+    const canEdit = can(session, "player.edit");
+    async function openForm(workout = null) {
+      const titleField = field({ name: "title", label: "عنوان التمرين", value: workout ? workout.title : "", placeholder: "يوم دفع — صدر وكتف", required: true });
+      const textField = field({ name: "text", label: "التمرين", type: "textarea", rows: 10, value: workout ? workout.text : "", hint: "كل سطر تمرين أو مجموعة. اللاعب يراها كما تكتبها ولا يستطيع تعديلها.", required: true });
+      const dateField = field({ name: "at", label: "التاريخ", type: "date", value: workout ? String(workout.at).slice(0, 10) : dayKey(/* @__PURE__ */ new Date()) });
+      const dialog = modal({
+        title: (workout ? "تعديل تمرين — " : "تمرين جديد — ") + player.name,
+        wide: true,
+        children: [form({
+          fields: [titleField, textField, dateField],
+          submitLabel: "حفظ",
+          onCancel: () => dialog.close(),
+          onSubmit: async (values) => {
+            try {
+              await workoutRepo.save(session, player.id, { id: workout ? workout.id : null, title: values.title, text: values.text, at: values.at });
+              toast("تم حفظ التمرين", "success");
+              dialog.close();
+              shell2.refresh();
+            } catch (err) {
+              toast(err.message, "danger");
+            }
+          }
+        }).node]
+      });
+    }
+    const workouts = await workoutRepo.listFor(session, player.id);
+    host.replaceChildren(
+      card({
+        title: "اللاعب",
+        children: [field({
+          name: "playerId",
+          label: "اختر اللاعب",
+          type: "select",
+          options: players.map((p) => ({ value: p.id, label: `${p.name} — ${p.code}` })),
+          value: player.id,
+          onChange: (value) => shell2.navigate(`workouts/${value}`)
+        }).node]
+      }),
+      card({
+        title: "تمارين " + player.name,
+        subtitle: "التمرين الأحدث هو ما يراه اللاعب في بوابته",
+        actions: canEdit ? [btn({ label: "+ تمرين جديد", variant: "primary", onClick: () => openForm(null) })] : [],
+        children: workouts.length
+          ? workouts.map((w) => el("div", { class: "card subcard" }, [
+              el("div", { class: "row-actions" }, [
+                el("strong", { text: w.title }),
+                badge(dateTimeText(w.at), "muted"),
+                el("span", { class: "muted small", text: w.coachName || "" })
+              ]),
+              el("p", { class: "small", text: w.text, style: { whiteSpace: "pre-wrap" } }),
+              canEdit ? el("div", { class: "row-actions" }, [
+                btn({ label: "تعديل", variant: "ghost small", onClick: () => openForm(w) }),
+                btn({ label: "حذف", variant: "danger small", onClick: async () => {
+                  const confirmed = await confirmDialog("حذف هذا التمرين؟", { danger: true, confirmLabel: "حذف" });
+                  if (!confirmed) return;
+                  try {
+                    await workoutRepo.removeWorkout(session, player.id, w.id);
+                    toast("تم حذف التمرين", "success");
+                    shell2.refresh();
+                  } catch (err) {
+                    toast(err.message, "danger");
+                  }
+                } })
+              ]) : null
+            ].filter(Boolean)))
+          : [el("p", { class: "muted small", text: "لا تمارين لهذا اللاعب بعد." })]
+      })
+    );
+    return page({
+      title: "التمارين",
+      subtitle: "اكتب تمرين كل لاعب — يراه في بوابته فقط",
+      back: { label: "اللاعبون", onClick: () => shell2.navigate("players") },
+      children: [host]
+    });
+  }
+
+var module_default5 = {
     id: "players",
     title: "اللاعبون",
     icon: "🏋️",
@@ -6787,10 +7150,12 @@ textarea.input { resize: vertical; }
     nav: [{ path: "players", label: "اللاعبون", icon: "🏋️", permission: "player.view", primary: true }],
     routes: [
       { path: "players", title: "اللاعبون", render: renderPlayers },
-      { path: "player", title: "ملف اللاعب", render: renderPlayerProfile }
+      { path: "player", title: "ملف اللاعب", render: renderPlayerProfile },
+      { path: "workouts", title: "التمارين", render: renderWorkouts }
     ],
     register(ctx2) {
       ctx2.repos.register("player", new PlayerRepository(ctx2));
+      ctx2.repos.register("workout", new WorkoutRepository(ctx2));
       ctx2.repos.register("attendance", new AttendanceRepository(ctx2));
       ctx2.repos.register("payment", new PaymentRepository(ctx2));
       ctx2.services.players = {
@@ -8348,6 +8713,7 @@ textarea.input { resize: vertical; }
       out.phone = String(out.phone || "").trim();
       out.roleId = requiredText(out.roleId, "roleId", "الدور");
       out.branchIds = Array.isArray(out.branchIds) ? out.branchIds.slice() : [];
+      out.playerId = String(out.playerId || "").trim() || null;
       out.active = out.active === void 0 ? true : !!out.active;
       return out;
     },
@@ -8362,6 +8728,12 @@ textarea.input { resize: vertical; }
     }
     async listAll(session) {
       return this.list(session, { sortKey: "createdAt", sortDir: "asc" });
+    }
+    /** دور المطوّر (super_admin) لا يظهر في قوائم الأدوار والصلاحيات إلا للمطوّر نفسه */
+    async listVisible(session) {
+      const rows = await this.listAll(session);
+      if (isSuperAdmin(session)) return rows;
+      return rows.filter((role) => role.key !== "super_admin");
     }
     async createCustom(session, { name, description, permissions }) {
       const role = await this.create(session, {
@@ -8410,9 +8782,65 @@ textarea.input { resize: vertical; }
       delete copy.iterations;
       return copy;
     }
+    /** هل هذا السجل هو حساب المطوّر؟ يُحدَّد من الدور (super_admin) لا من الاسم أو البريد */
+    async isDeveloperAccount(user) {
+      if (!user || !user.roleId) return false;
+      const role = await this.ctx.repos.get("role").rawGet(user.roleId);
+      return !!(role && role.key === "super_admin");
+    }
+    isSameAccount(session, userId) {
+      return !!(session && session.user && session.user.id === userId);
+    }
+    /** حساب المطوّر لا يعدّله ولا يغيّره إلا صاحبه — والباقي يُرفض في طبقة البيانات */
+    async assertDeveloperUntouched(session, target, action) {
+      if (!target || !(await this.isDeveloperAccount(target))) return;
+      if (action === "delete") {
+        throw new PermissionError("user.manage", "حساب المطوّر محمي: لا يمكن حذفه من داخل التطبيق");
+      }
+      if (!this.isSameAccount(session, target.id)) {
+        throw new PermissionError("user.manage", "حساب المطوّر محمي: لا يمكن تعديله أو تغيير دوره من حساب آخر");
+      }
+    }
     async listSafe(session) {
       const rows = await this.list(session, { sortKey: "username", sortDir: "asc" });
-      return rows.map((r) => this.sanitize(r));
+      const visible = [];
+      for (const row of rows) {
+        if (!isSuperAdmin(session) && await this.isDeveloperAccount(row)) continue;
+        visible.push(this.sanitize(row));
+      }
+      return visible;
+    }
+    async create(session, data, extra = {}) {
+      await this.assertSuperAdminRoleChange(session, data && data.roleId);
+      return super.create(session, data, extra);
+    }
+    async update(session, id, patch, extra = {}) {
+      const existing = await this.storage.get(this.type, id);
+      await this.assertDeveloperUntouched(session, existing, "update");
+      await this.assertSuperAdminRoleChange(session, patch && patch.roleId);
+      const next = { ...patch };
+      if (next.playerId === void 0) next.playerId = existing ? existing.playerId || null : null;
+      await this.assertPlayerLink(session, next.roleId !== void 0 ? next.roleId : existing && existing.roleId, next.playerId);
+      return super.update(session, id, next, extra);
+    }
+    async remove(session, id, extra = {}) {
+      await this.assertDeveloperUntouched(session, await this.storage.get(this.type, id), "delete");
+      return super.remove(session, id, extra);
+    }
+    /** دور السوبر أدمن لا يُمنح ولا يُسحب إلا من سوبر أدمن — فلا يصعد أحد إلى صلاحيات المالك */
+    async assertSuperAdminRoleChange(session, roleId) {
+      if (!roleId) return;
+      const role = await this.ctx.repos.get("role").rawGet(roleId);
+      if (role && role.key === "super_admin" && !isSuperAdmin(session)) {
+        throw new PermissionError("user.manage", "دور السوبر أدمن مقصور على مالك السلسلة");
+      }
+    }
+    /** حساب اللاعب لازم يكون مربوطًا بملف لاعب، وملف اللاعب الواحد له حساب واحد فقط */
+    async assertPlayerLink(session, roleId, playerId) {
+      if (!roleId) return;
+      const role = await this.ctx.repos.get("role").rawGet(roleId);
+      if (!role || role.key !== "player") return;
+      if (!playerId) throw new ValidationError("حساب اللاعب لازم يكون مربوطًا بملف لاعب", "playerId");
     }
     async createWithPassword(session, data, password) {
       if (passwordStrength(password) < 2) throw new ValidationError("كلمة المرور ضعيفة (8 أحرف على الأقل)", "password");
@@ -8420,6 +8848,13 @@ textarea.input { resize: vertical; }
       if (!role) throw new ValidationError("الدور غير موجود", "roleId");
       if (role.key === "super_admin" && !isSuperAdmin(session)) {
         throw new PermissionError("user.manage", "إنشاء سوبر أدمن متاح لسوبر أدمن فقط");
+      }
+      await this.assertPlayerLink(session, data.roleId, data.playerId);
+      if (role.key === "player") {
+        const all = await this.rawAll();
+        if (all.some((u) => u.playerId && u.playerId === data.playerId)) {
+          throw new ValidationError("هذا اللاعب له حساب دخول بالفعل");
+        }
       }
       const existing = await this.rawAll();
       if (existing.some((u) => String(u.username).toLowerCase() === String(data.username).trim().toLowerCase())) {
@@ -8432,6 +8867,7 @@ textarea.input { resize: vertical; }
       requirePermission(session, "user.manage");
       const user = await this.rawGet(userId);
       if (!user) throw new ValidationError("المستخدم غير موجود");
+      await this.assertDeveloperUntouched(session, user, "update");
       const role = await this.ctx.repos.get("role").rawGet(user.roleId);
       if (role && role.key === "super_admin" && !isSuperAdmin(session)) {
         throw new PermissionError("user.manage", "تعديل سوبر أدمن متاح لسوبر أدمن فقط");
@@ -8451,13 +8887,14 @@ textarea.input { resize: vertical; }
   // ../energy-gym/js/modules/staff/views.js
   async function renderStaff(ctx2, params, shell2) {
     const session = ctx2.session;
-    const tab = ["roles", "audit"].includes(params[0]) ? params[0] : "users";
+    const requestedTab = ["roles", "audit"].includes(params[0]) ? params[0] : "users";
+    const tab = requestedTab === "roles" && !isDeveloperSurface(ctx2) ? "users" : requestedTab;
     const userRepo = ctx2.repos.get("user");
     const roleRepo = ctx2.repos.get("role");
     const branches = await ctx2.repos.get("branch").list(session, { sortKey: "name", sortDir: "asc" });
     const branchNames = new Map(branches.map((b) => [b.id, b.name]));
     const users = await userRepo.listSafe(session);
-    const roles = await roleRepo.listAll(session);
+    const roles = await roleRepo.listVisible(session);
     const roleNames = new Map(roles.map((r) => [r.id, r.name]));
     async function openUserForm(user = null) {
       const builder = form({
@@ -8662,9 +9099,9 @@ textarea.input { resize: vertical; }
         tabs({
           items: [
             { key: "users", label: `المستخدمون (${users.length})` },
-            { key: "roles", label: `الأدوار (${roles.length})` },
+            isDeveloperSurface(ctx2) ? { key: "roles", label: `الأدوار (${roles.length})` } : null,
             { key: "audit", label: "سجل التغييرات" }
-          ],
+          ].filter(Boolean),
           active: tab,
           onSelect: (key) => shell2.navigate(`staff/${key}`)
         }),
@@ -8867,7 +9304,13 @@ textarea.input { resize: vertical; }
   // ../energy-gym/js/modules/settings/views.js
   async function renderSettings(ctx2, params, shell2) {
     const session = ctx2.session;
-    const tab = ["account", "sync", "backup", "customers", "about"].includes(params[0]) ? params[0] : "general";
+    const developer = isDeveloperSurface(ctx2);
+    const cloudService = ctx2.cloud;
+    const cloudSignedIn = !!(cloudService && cloudService.auth && typeof cloudService.auth.isSignedIn === "function" && cloudService.auth.isSignedIn());
+    const allowedTabs = developer
+      ? ["account", "sync", "backup", "customers", "about"]
+      : cloudSignedIn ? ["account", "customers"] : ["account", "sync", "customers"];
+    const tab = allowedTabs.includes(params[0]) ? params[0] : "general";
     const playersService = ctx2.services.players;
     const registry = ctx2.registry;
     const host = el("div", { class: "stack" });
@@ -8885,9 +9328,9 @@ textarea.input { resize: vertical; }
           await shell2.reloadLayout();
         }
       });
-      host.replaceChildren(
+      host.replaceChildren(...[
         card({ title: "إعدادات عامة", children: can(session, "settings.manage") ? [builder.node] : [el("p", { class: "muted small", text: "تحتاج صلاحية إدارة الإعدادات." })] }),
-        card({
+        developer ? card({
           title: "بيانات النظام",
           children: [el("div", { class: "grid cols-3" }, [
             kv("إصدار المخطط", String(SCHEMA_VERSION)),
@@ -8897,8 +9340,8 @@ textarea.input { resize: vertical; }
             kv("العملة", settings.currency || "—"),
             kv("وحدات مسجلة", String(registry.all().length))
           ])]
-        })
-      );
+        }) : null
+      ].filter(Boolean));
     }
     async function renderAccount() {
       const builder = form({
@@ -8933,6 +9376,7 @@ textarea.input { resize: vertical; }
     }
     async function renderSync() {
       const cloud = ctx2.cloud;
+      const developer = isDeveloperSurface(ctx2);
       const canManage = can(session, "settings.manage");
       const stateHost = el("div");
       const configHost = el("div");
@@ -9102,6 +9546,40 @@ textarea.input { resize: vertical; }
         if (!status.configured) {
           accountHost.replaceChildren(
             card({ title: "حساب السحابة", children: [el("p", { class: "muted small", text: "احفظ إعدادات Firebase أولًا، ثم سجّل الدخول هنا بنفس اسم المستخدم وكلمة المرور التي تدخل بها إلى التطبيق." })] })
+          );
+          return;
+        }
+        if (status.signedIn && !developer) {
+          accountHost.replaceChildren(
+            card({
+              title: "حساب السحابة",
+              subtitle: "المزامنة تعمل في الخلفية — لا تحتاج أي إعداد على هذا الجهاز",
+              children: [
+                el("p", { class: "muted small", text: `متصل باسم ${status.username || "—"}. كل ما تحفظه على هذا الجهاز يُزامن تلقائيًا مع بقية الأجهزة.` }),
+                el("div", { class: "row-actions" }, [
+                  btn({
+                    label: "مزامنة الآن",
+                    variant: "primary",
+                    onClick: async () => {
+                      const result = await cloud.syncNow({ reason: "manual" });
+                      toast(result.message || (result.ok ? "تمت المزامنة" : "تعذرت المزامنة"), result.ok ? "success" : "danger");
+                      await renderAccount();
+                      if (shell2 && shell2.updateStatus) shell2.updateStatus();
+                    }
+                  }),
+                  btn({
+                    label: "تسجيل الخروج من السحابة",
+                    variant: "ghost",
+                    onClick: async () => {
+                      await cloud.signOut();
+                      toast("تم تسجيل الخروج من السحابة — البيانات المحلية كما هي", "default");
+                      await renderAccount();
+                      if (shell2 && shell2.updateStatus) shell2.updateStatus();
+                    }
+                  })
+                ])
+              ]
+            })
           );
           return;
         }
@@ -9286,34 +9764,35 @@ textarea.input { resize: vertical; }
         membersHost.replaceChildren(card({ title: "أعضاء السلسلة", subtitle: `gyms/${status.gymId}/members`, children }));
       }
 
-      await renderConfig();
       await renderAccount();
-      await renderState();
-      await renderMembers();
-
-      if (cloud.__syncViewUnsub) cloud.__syncViewUnsub();
-      cloud.__syncViewUnsub = cloud.onChange(() => {
-        renderState();
-        if (shell2 && shell2.updateStatus) shell2.updateStatus();
-      });
-      host.replaceChildren(
-        card({
+      if (developer) {
+        await renderConfig();
+        await renderState();
+        await renderMembers();
+        if (cloud.__syncViewUnsub) cloud.__syncViewUnsub();
+        cloud.__syncViewUnsub = cloud.onChange(() => {
+          renderState();
+          if (shell2 && shell2.updateStatus) shell2.updateStatus();
+        });
+      }
+      host.replaceChildren(...[
+        developer ? card({
           title: "المزامنة السحابية بين الأجهزة",
           subtitle: "Firebase (Firestore) على الخطة المجانية — التطبيق يعمل كاملًا بدون إنترنت، والمزامنة تعمل في الخلفية",
           children: [stateHost]
-        }),
-        configHost,
+        }) : null,
+        developer ? configHost : null,
         accountHost,
-        membersHost,
-        card({
+        developer ? membersHost : null,
+        developer ? card({
           title: "كيف تعمل المزامنة",
           children: [
             el("p", { class: "small", text: "كل سجل تحفظه يُوسم محليًا كـ «بانتظار الرفع». عند توفر الإنترنت يرفع المحرك هذه السجلات إلى Firestore تحت gyms/{gymId}/{collection}/{recordId}، ثم يسحب كل ما تغيّر عند بقية الأجهزة ويدمجه بمقارنة updatedAt. لو تغيّر نفس السجل على جهازين، تُحفظ النسخة الأحدث ويُسجَّل التعارض في سجل التعارضات (تبويب «نسخ واستيراد») بدل أن يُفقد بصمت." }),
             el("p", { class: "small", text: "المزامنة تعمل عند فتح التطبيق، وعند عودة الإنترنت، وبالزر اليدوي. لا تنتظر أي شاشة نتيجة الشبكة: كل الكتابات تذهب أولًا إلى IndexedDB." }),
             el("p", { class: "muted small", text: "الحذف منطقي (deletedAt) حتى ينتقل الحذف إلى بقية الأجهزة. الصلاحيات تُطبَّق في طبقة البيانات، فالحساب يرى فقط ما يسمح به دوره." })
           ]
-        })
-      );
+        }) : null
+      ].filter(Boolean));
     }
     async function renderBackup() {
       const summary = await storageSummary(ctx2.storage);
@@ -9549,19 +10028,22 @@ textarea.input { resize: vertical; }
     }
     const renderers = { general: renderGeneral, account: renderAccount, sync: renderSync, backup: renderBackup, customers: renderCustomers, about: renderAbout };
     await renderers[tab]();
+    const tabItems = [
+      { key: "general", label: "عام" },
+      { key: "account", label: "حسابي" },
+      developer || !cloudSignedIn ? { key: "sync", label: "المزامنة السحابية" } : null,
+      developer ? { key: "backup", label: "نسخ واستيراد" } : null,
+      can(session, "customer.export") ? { key: "customers", label: "تصدير العملاء" } : null,
+      developer ? { key: "about", label: "حول" } : null
+    ].filter(Boolean);
     return page({
       title: "الإعدادات",
-      subtitle: "الحساب، المزامنة السحابية، النسخ الاحتياطي، وتصدير بيانات العملاء",
+      subtitle: developer
+        ? "الحساب، المزامنة السحابية، النسخ الاحتياطي، وتصدير بيانات العملاء"
+        : "بيانات حسابك وإعدادات السلسلة العامة",
       children: [
         tabs({
-          items: [
-            { key: "general", label: "عام" },
-            { key: "account", label: "حسابي" },
-            { key: "sync", label: "المزامنة السحابية" },
-            { key: "backup", label: "نسخ واستيراد" },
-            { key: "customers", label: "تصدير العملاء" },
-            { key: "about", label: "حول" }
-          ],
+          items: tabItems,
           active: tab,
           onSelect: (key) => shell2.navigate(`settings/${key}`)
         }),
@@ -9576,7 +10058,7 @@ textarea.input { resize: vertical; }
     title: "الإعدادات",
     icon: "⚙️",
     order: 90,
-    nav: [{ path: "settings", label: "الإعدادات", icon: "⚙️" }],
+    nav: [{ path: "settings", label: "الإعدادات", icon: "⚙️", hideFor: ["player"] }],
     routes: [{ path: "settings", title: "الإعدادات", render: renderSettings }],
     register(ctx2) {
       ctx2.services.settings = {
@@ -9586,8 +10068,319 @@ textarea.input { resize: vertical; }
     }
   };
 
+
+  // ../energy-gym/js/modules/my/domain.js — بوابة اللاعب: بيانات اللاعب صاحب الحساب فقط
+  function isPlayerSession(session) {
+    return !!(session && session.role && session.role.key === "player");
+  }
+  function selfPlayerId(session) {
+    const id = session && session.user ? session.user.playerId : "";
+    return id ? String(id) : "";
+  }
+  /** ملف اللاعب المرتبط بالحساب الحالي — المسار الوحيد الذي يقرأ منه اللاعب بياناته */
+  async function selfPlayer(ctx2, session) {
+    requirePermission(session, "self.view");
+    const id = selfPlayerId(session);
+    if (!id) throw new ValidationError("هذا الحساب غير مرتبط بملف لاعب. اطلب من الاستقبال ربط الحساب.");
+    const record = await ctx2.storage.get("player", id);
+    if (!record || record.deleted) {
+      throw new ValidationError("ملف اللاعب غير موجود على هذا الجهاز بعد. افتح التطبيق مرة أخرى عند وجود الإنترنت.");
+    }
+    return record;
+  }
+  /** سجلات اللاعب نفسه فقط من مجموعة معيّنة (دفعات، مشتريات…) */
+  async function selfRows(ctx2, session, type) {
+    requirePermission(session, "self.view");
+    const id = selfPlayerId(session);
+    if (!id) return [];
+    const rows = await ctx2.storage.getAll(type);
+    return (rows || []).filter((row) => !row.deleted && row.playerId === id);
+  }
+  async function liveRows(ctx2, type) {
+    const rows = await ctx2.storage.getAll(type);
+    return (rows || []).filter((row) => !row.deleted);
+  }
+  function daysUntil(value) {
+    const target = toDate(value);
+    if (!target) return null;
+    const now = /* @__PURE__ */ new Date();
+    const a = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
+    const b = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    return Math.round((a - b) / 864e5);
+  }
+  /** تنبيهات اللاعب: نهاية الاشتراك، الجلسات، والأقساط بتاريخ استحقاقها */
+  function playerSelfAlerts(player, payments, plans, currency) {
+    const alerts = [];
+    const balance = sessionBalance(player);
+    const financials = playerFinancials(player, payments);
+    const endIn = daysUntil(player.endDate);
+    const currentPlan = plans.find((p) => p.id === player.planId) || null;
+    const upgrades = plans
+      .filter((p) => p.active !== false && (!currentPlan || toNumber(p.price, 0) > toNumber(currentPlan.price, 0)))
+      .sort((a, b) => toNumber(a.price, 0) - toNumber(b.price, 0))
+      .slice(0, 3);
+    if (endIn === null) {
+      alerts.push({ tone: "warn", title: "لا يوجد تاريخ انتهاء لاشتراكك", text: "راجع الاستقبال لتحديد مدة الاشتراك." });
+    } else if (endIn < 0) {
+      alerts.push({ tone: "danger", title: "اشتراكك منتهٍ", text: `انتهى يوم ${formatDate(player.endDate)} — جدّد حتى تستمر في الدخول.` });
+    } else if (endIn <= 7) {
+      alerts.push({ tone: "warn", title: "اشتراكك ينتهي قريبًا", text: `باقي ${endIn === 0 ? "أقل من يوم" : endIn + " يوم"} وينتهي اشتراكك (${formatDate(player.endDate)}). جدّد الآن أو ارتقِ لخطة أعلى.` });
+    }
+    if (balance.total > 0) {
+      if (balance.remaining <= 0) {
+        alerts.push({ tone: "danger", title: "انتهت جلساتك", text: `استخدمت ${balance.used} من ${balance.total} جلسة.` });
+      } else if (balance.remaining <= 2) {
+        alerts.push({ tone: "warn", title: "جلساتك على وشك الانتهاء", text: `باقي ${balance.remaining} جلسة من ${balance.total}.` });
+      }
+    }
+    const unpaid = (player.instalments || []).filter((i) => !i.paid);
+    for (const inst of unpaid) {
+      const dueIn = daysUntil(inst.dueDate);
+      if (dueIn === null) continue;
+      if (dueIn < 0) {
+        alerts.push({ tone: "danger", title: `قسط متأخر ${money(inst.amount, currency)}`, text: `كان مستحقًا في ${formatDate(inst.dueDate)} — متأخر ${Math.abs(dueIn)} يوم.` });
+      } else if (dueIn <= 3) {
+        alerts.push({ tone: "warn", title: `قسط مستحق ${money(inst.amount, currency)}`, text: dueIn === 0 ? "مستحق اليوم." : `مستحق بعد ${dueIn} يوم (${formatDate(inst.dueDate)}).` });
+      }
+    }
+    if (financials.outstanding > 0 && !unpaid.length) {
+      alerts.push({ tone: "warn", title: "عليك مبلغ متبقٍ", text: `المتبقي ${money(financials.outstanding, currency)} من قيمة الاشتراك.` });
+    }
+    return { alerts, upgrades, currentPlan, balance, financials };
+  }
+
+  // ../energy-gym/js/modules/my/views.js
+  async function renderMy(ctx2, params, shell2) {
+    const session = ctx2.session;
+    const tab = ["subscription", "workout", "purchases", "alerts"].includes(params[0]) ? params[0] : "home";
+    const player = await selfPlayer(ctx2, session);
+    const payments = await selfRows(ctx2, session, "payment");
+    const sales = await selfRows(ctx2, session, "sale");
+    const plans = await liveRows(ctx2, "plan");
+    const systems = await liveRows(ctx2, "system");
+    const branches = await liveRows(ctx2, "branch");
+    const currency = ctx2.settings ? ctx2.settings.currency : "ج.م";
+    const plan = plans.find((p) => p.id === player.planId) || null;
+    const system = systems.find((s) => s.id === player.systemId) || null;
+    const branch = branches.find((b) => b.id === player.branchId) || null;
+    const status = playerStatus(player);
+    const self = playerSelfAlerts(player, payments, plans, currency);
+    const workoutRows = await selfRows(ctx2, session, "workout");
+    const currentWorkout = sortBy(workoutRows, (w) => w.at, "desc")[0] || null;
+    const workout = currentWorkout || player.workout || null;
+    const endIn = daysUntil(player.endDate);
+    const host = el("div", { class: "stack" });
+
+    function alertNode(alert) {
+      return el("div", { class: `card tone-border-${alert.tone}` }, [
+        el("div", { class: "card-body" }, [
+          el("div", { class: "row-actions" }, [badge(alert.tone === "danger" ? "تنبيه" : "قريبًا", alert.tone), el("strong", { text: alert.title })]),
+          el("p", { class: "small", text: alert.text })
+        ])
+      ]);
+    }
+
+    function renderHome() {
+      host.replaceChildren(...[
+        el("div", { class: "grid cols-2" }, [
+          statCard({ label: "حالة الاشتراك", value: status.label, hint: player.endDate ? `حتى ${formatDate(player.endDate)}` : "—", tone: status.key === "active" ? "success" : status.key === "expired" ? "danger" : "warn" }),
+          statCard({ label: "الجلسات المتبقية", value: self.balance.total > 0 ? String(self.balance.remaining) : "غير محدودة", hint: self.balance.total > 0 ? `من ${self.balance.total}` : "اشتراك بلا حد جلسات" }),
+          statCard({ label: "المتأخر عليك", value: money(self.financials.outstanding, currency), tone: self.financials.outstanding > 0 ? "warn" : "default" }),
+          statCard({ label: "الأيام المتبقية", value: endIn === null ? "—" : String(Math.max(0, endIn)), hint: plan ? plan.name : "بدون نوع اشتراك" })
+        ]),
+        self.alerts.length
+          ? card({ title: "تنبيهاتك", subtitle: "أقرب ما يحتاج انتباهك", children: self.alerts.map(alertNode) })
+          : card({ title: "تنبيهاتك", children: [el("p", { class: "muted small", text: "لا تنبيهات الآن — كل شيء منتظم." })] }),
+        card({
+          title: "تمريني",
+          subtitle: workout ? `آخر تحديث ${dateTimeText(workout.at || workout.updatedAt)}${workout.coachName ? " — " + workout.coachName : ""}` : "",
+          children: [
+            workout && (workout.title || workout.text)
+              ? el("div", {}, [
+                  workout.title ? el("strong", { text: workout.title }) : null,
+                  el("p", { class: "small", text: workout.text || "—", style: { whiteSpace: "pre-wrap" } })
+                ])
+              : el("p", { class: "muted small", text: "لم يكتب المدرب تمرينك بعد." })
+          ]
+        }),
+        card({
+          title: "بياناتي",
+          children: [el("div", { class: "grid cols-2" }, [
+            kv("الاسم", player.name),
+            kv("الكود", player.code),
+            kv("الفرع", branch ? branch.name : "—"),
+            kv("المدرب المسؤول", player.coachName || "—")
+          ])]
+        })
+      ].filter(Boolean));
+    }
+
+    function renderSubscription() {
+      const paymentColumns = [
+        { key: "at", label: "التاريخ", render: (row) => dateTimeText(row.at) },
+        { key: "kind", label: "النوع", render: (row) => (PAYMENT_KINDS.find((k) => k.key === row.kind) || {}).label || row.kind },
+        { key: "method", label: "الطريقة", render: (row) => (PAYMENT_METHODS.find((m) => m.key === row.method) || {}).label || row.method },
+        { key: "amount", label: "المبلغ", align: "end", render: (row) => money(row.amount, currency) }
+      ];
+      const instalmentColumns = [
+        { key: "dueDate", label: "الاستحقاق", render: (row) => formatDate(row.dueDate) },
+        { key: "amount", label: "المبلغ", align: "end", render: (row) => money(row.amount, currency) },
+        { key: "paid", label: "الحالة", render: (row) => badge(row.paid ? "مسدد" : "غير مسدد", row.paid ? "success" : "warn") }
+      ];
+      host.replaceChildren(...[
+        card({
+          title: "اشتراكي",
+          subtitle: plan ? plan.name : "بدون نوع اشتراك",
+          children: [
+            el("div", { class: "grid cols-3" }, [
+              kv("النوع", plan ? plan.name : "—"),
+              kv("النظام", system ? system.name : "—"),
+              kv("الفرع", branch ? branch.name : "—"),
+              kv("البداية", player.startDate ? formatDate(player.startDate) : "—"),
+              kv("النهاية", player.endDate ? formatDate(player.endDate) : "—"),
+              kv("الحالة", status.label),
+              kv("الجلسات", self.balance.total > 0 ? `${self.balance.used} من ${self.balance.total} — باقي ${self.balance.remaining}` : "غير محدودة"),
+              kv("قيمة الاشتراك", money(self.financials.agreed, currency)),
+              kv("المدفوع", money(self.financials.paid, currency)),
+              kv("المتبقي", money(self.financials.outstanding, currency))
+            ])
+          ]
+        }),
+        card({
+          title: "أقساطي",
+          children: (player.instalments || []).length
+            ? [el("div", { class: "table-wrap" }, [table({ columns: instalmentColumns, rows: player.instalments })])]
+            : [el("p", { class: "muted small", text: "لا أقساط مسجلة — الاشتراك دفعة واحدة." })]
+        }),
+        card({
+          title: "دفعاتي",
+          children: payments.length
+            ? [el("div", { class: "table-wrap" }, [table({ columns: paymentColumns, rows: sortBy(payments, (r) => r.at, "desc") })])]
+            : [el("p", { class: "muted small", text: "لا دفعات مسجلة." })]
+        })
+      ].filter(Boolean));
+    }
+
+    function renderWorkout() {
+      host.replaceChildren(...[
+        card({
+          title: workout && workout.title ? workout.title : "تمريني",
+          subtitle: workout
+            ? `كتبه ${workout.coachName || "المدرب"} — ${dateTimeText(workout.at || workout.updatedAt)}`
+            : "",
+          children: workout && workout.text
+            ? [el("p", { class: "small", text: workout.text, style: { whiteSpace: "pre-wrap", lineHeight: "1.9" } })]
+            : [el("p", { class: "muted small", text: "لم يكتب المدرب تمرينك بعد. اسأل مدربك ليسجّله لك." })]
+        }),
+        card({
+          title: "المدرب المسؤول",
+          children: [el("div", { class: "grid cols-2" }, [
+            kv("المدرب", player.coachName || (workout && workout.coachName) || "—"),
+            kv("النظام", system ? system.name : "—")
+          ])]
+        })
+      ].filter(Boolean));
+    }
+
+    function renderPurchases() {
+      const saleColumns = [
+        { key: "at", label: "التاريخ", render: (row) => dateTimeText(row.at) },
+        { key: "itemName", label: "الصنف", render: (row) => row.itemName || "—" },
+        { key: "qtyBase", label: "الكمية", align: "center", render: (row) => String(row.qtyBase || 0) },
+        { key: "unitPrice", label: "السعر", align: "end", render: (row) => money(row.unitPrice, currency) },
+        { key: "total", label: "الإجمالي", align: "end", render: (row) => money(row.total, currency) }
+      ];
+      const totalSpent = round2(sales.reduce((a, s) => a + toNumber(s.total, 0), 0));
+      const unpaid = (player.instalments || []).filter((i) => !i.paid);
+      host.replaceChildren(...[
+        el("div", { class: "grid cols-2" }, [
+          statCard({ label: "إجمالي مشترياتي", value: money(totalSpent, currency), hint: `${sales.length} عملية` }),
+          statCard({ label: "المتأخر عليك", value: money(self.financials.outstanding, currency), tone: self.financials.outstanding > 0 ? "warn" : "default" })
+        ]),
+        card({
+          title: "مشترياتي",
+          children: sales.length
+            ? [el("div", { class: "table-wrap" }, [table({ columns: saleColumns, rows: sortBy(sales, (r) => r.at, "desc") })])]
+            : [el("p", { class: "muted small", text: "لا مشتريات مسجلة." })]
+        }),
+        card({
+          title: "مستحقات عليّ",
+          children: unpaid.length
+            ? [el("div", { class: "table-wrap" }, [table({
+                columns: [
+                  { key: "dueDate", label: "تاريخ الاستحقاق", render: (row) => formatDate(row.dueDate) },
+                  { key: "amount", label: "المبلغ", align: "end", render: (row) => money(row.amount, currency) },
+                  { key: "when", label: "المتبقي", render: (row) => {
+                    const d = daysUntil(row.dueDate);
+                    if (d === null) return "—";
+                    if (d < 0) return badge(`متأخر ${Math.abs(d)} يوم`, "danger");
+                    if (d === 0) return badge("مستحق اليوم", "warn");
+                    return badge(`بعد ${d} يوم`, "default");
+                  } }
+                ],
+                rows: unpaid
+              })])]
+            : [el("p", { class: "muted small", text: "لا مستحقات عليك." })]
+        })
+      ].filter(Boolean));
+    }
+
+    function renderAlerts() {
+      host.replaceChildren(...[
+        card({
+          title: "تنبيهاتي",
+          subtitle: "مواعيد اشتراكك ومستحقاتك",
+          children: self.alerts.length ? self.alerts.map(alertNode) : [el("p", { class: "muted small", text: "لا تنبيهات الآن." })]
+        }),
+        self.upgrades.length
+          ? card({
+              title: "خطط أعلى متاحة",
+              subtitle: "لو حبيت ترتقي قبل التجديد",
+              children: [el("div", { class: "stack tight" }, self.upgrades.map((up) => el("div", { class: "row-actions" }, [
+                el("strong", { text: up.name }),
+                el("span", { class: "muted small", text: money(up.price, currency) })
+              ])))]
+            })
+          : null
+      ].filter(Boolean));
+    }
+
+    const renderers = { home: renderHome, subscription: renderSubscription, workout: renderWorkout, purchases: renderPurchases, alerts: renderAlerts };
+    await renderers[tab]();
+    return page({
+      title: "بوابتي",
+      subtitle: `${player.name} · ${player.code}`,
+      children: [
+        tabs({
+          items: [
+            { key: "home", label: "نظرة عامة" },
+            { key: "subscription", label: "اشتراكي" },
+            { key: "workout", label: "تمريني" },
+            { key: "purchases", label: "مشترياتي" },
+            { key: "alerts", label: "تنبيهاتي" }
+          ],
+          active: tab,
+          onSelect: (key) => shell2.navigate(key === "home" ? "my" : `my/${key}`)
+        }),
+        host
+      ]
+    });
+  }
+
+  // ../energy-gym/js/modules/my/module.js
+  var module_my = {
+    id: "my",
+    title: "بوابتي",
+    icon: "🎫",
+    order: 5,
+    nav: [{ path: "my", label: "بوابتي", shortLabel: "بوابتي", icon: "🎫", permission: "self.view", primary: true, onlyFor: ["player"], defaultFor: ["player"] }],
+    routes: [{ path: "my", title: "بوابتي", render: renderMy }],
+    register() {
+    }
+  };
+
   // ../energy-gym/js/app.js
-  var MODULES = [module_default, module_default2, module_default3, module_default4, module_default5, module_default6, module_default7, module_default8, module_default9, module_default10];
+  var MODULES = [module_default, module_default2, module_default3, module_default4, module_default5, module_default6, module_default7, module_default8, module_default9, module_default10, module_my];
   var SESSION_KEY = "energygym.sessionUserId";
   var ctx = null;
   var shell = null;
