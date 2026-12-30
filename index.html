@@ -1530,16 +1530,12 @@ textarea.input { resize: vertical; }
     return state;
   }
   /**
-   * هل يرى هذا الحساب الأسطح التطويرية؟ (إعدادات Firebase، المفاتيح، عدادات المزامنة، التصدير الخام)
-   * شرطان معًا: الحساب المحلي نفسه سوبر أدمن، والعضوية السحابية على هذا الجهاز مالك السلسلة.
-   * فلا يكفي أن يكون الجهاز مسجّلًا بحساب المالك ليأخذ الموظف الذي يدخل عليه أسطح المطوّر.
+   * الأسطح التطويرية تتبع الحساب المحلي: super_admin على هذا الجهاز يراها دائمًا،
+   * بغض النظر عن السحابة أو الشبكة. عضوية المالك في السحابة توسّع الوصول ولا تسحبه أبدًا،
+   * فلا يستطيع أي شرط شبكي أن يخفي عنه أدواته.
    */
   function isDeveloperSurface(ctx2) {
-    if (!ctx2 || !ctx2.session || !isSuperAdmin(ctx2.session)) return false;
-    const service = ctx2.cloud;
-    if (!service) return true;
-    if (typeof service.isConfigured === "function" && !service.isConfigured()) return true;
-    return !!cloudOwnerMembership(service);
+    return !!(ctx2 && ctx2.session && isSuperAdmin(ctx2.session));
   }
 
   // ../energy-gym/js/core/auth.js
