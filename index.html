@@ -417,6 +417,296 @@ textarea.input { resize: vertical; }
   .card { border-color: #ccc; box-shadow: none; }
 }
 
+/* ================================================================================
+   طبقة الهاتف أولًا (Mobile-first) — كل ما تحتها يعمل على 390×844 و430×932
+   القواعد: لا تمرير أفقي، لا نص أصغر من 14px، لا هدف لمس أصغر من 44px،
+   الجداول تصبح بطاقات، والأزرار الأساسية في شريط لاصق تحت الإبهام.
+   ================================================================================ */
+:root {
+  --bottomnav-h: 64px;
+  --tap: 44px;
+}
+
+/* ---------- شريط التنقل السفلي ولوحة «المزيد» */
+.bottom-nav { display: none; }
+.sheet-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(3, 7, 14, 0.72);
+  z-index: 120;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  backdrop-filter: blur(3px);
+}
+.sheet {
+  width: min(560px, 100%);
+  max-height: 82vh;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px 18px 0 0;
+  padding: 12px 14px calc(14px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: sheet-in 0.18s ease;
+}
+.sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.sheet-head strong { font-size: 1.05rem; }
+.sheet-body { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  font-size: 1rem;
+}
+.sheet-row:active { background: #22304d; }
+.sheet-icon { width: 22px; text-align: center; }
+.sheet-foot { border-top: 1px solid var(--line); padding-top: 10px; }
+@keyframes sheet-in { from { transform: translateY(24px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+
+/* ---------- عناصر الكاشير: صفوف لمس، شرائح فئات، ملخص البيع */
+.tap-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 14px;
+  text-align: start;
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+.tap-row:hover { background: #22304d; }
+.tap-row.active { border-color: var(--primary-2); background: #12281b; }
+.tap-row.tone-muted { opacity: 0.65; }
+.tap-row-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.tap-row-main strong { font-size: 1rem; }
+.tap-row-sub { color: var(--muted); font-size: 0.82rem; }
+.tap-row-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: 0 0 auto; }
+.stack.end { align-items: flex-end; }
+
+.chip-row { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+.chip {
+  flex: 0 0 auto;
+  min-height: var(--tap);
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #1b2740;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chip.active { background: #14532d; border-color: #166534; font-weight: 700; }
+
+.checkout {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--card-2);
+}
+.checkout-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.checkout-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.checkout-total { display: flex; justify-content: space-between; align-items: center; font-size: 1.05rem; }
+.checkout-total strong { color: #86efac; }
+.qty-input { text-align: center; font-size: 1.15rem; font-weight: 700; }
+.search-input { min-height: 48px; font-size: 1rem; }
+
+.action-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.action-grid .btn { min-height: 48px; justify-content: center; text-align: center; white-space: normal; }
+.kv-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 14px; }
+.cashier-branch { min-width: 180px; }
+@media (max-width: 899px) { .cashier-branch { min-width: 0; width: 100%; } }
+.cashier-branch .field { margin: 0; }
+
+/* ================================================================================
+   الشاشات الصغيرة (الهاتف) — حتى 899px
+   ================================================================================ */
+@media (max-width: 899px) {
+  html { font-size: 16px; }
+  body { font-size: 1rem; }
+
+  /* لا نص أصغر من 14px على الهاتف */
+  .small, .field-hint, .stat-hint, .badge, .tag, .stat-label, .field-label,
+  .tab, .status-pill, .tap-row-sub, .kv-label, .sheet-row, .progress-text,
+  .nav-label, .btn.small, .table th { font-size: 0.875rem; }
+  h1 { font-size: 1.35rem; }
+  h2 { font-size: 1.1rem; }
+
+  /* لا هدف لمس أصغر من 44px */
+  .btn { min-height: var(--tap); }
+  .btn.small { min-height: var(--tap); padding: 8px 12px; }
+  .input { min-height: 46px; font-size: 1rem; }
+  .checkbox { width: 22px; height: 22px; }
+  .icon-btn { min-width: var(--tap); min-height: var(--tap); }
+  .tab { min-height: var(--tap); }
+  .nav-link { min-height: 48px; }
+
+  /* الشريط الجانبي يستبدله شريط سفلي */
+  .layout { grid-template-columns: 1fr; }
+  .sidebar { display: none; }
+  .menu-btn { display: none; }
+
+  .bottom-nav {
+    display: flex;
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 70;
+    gap: 2px;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    background: rgba(14, 23, 40, 0.98);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .bottom-nav-item {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 54px;
+    padding: 4px 2px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 0.875rem;
+    line-height: 1.15;
+    text-align: center;
+    cursor: pointer;
+  }
+  .bottom-nav-item .bottom-nav-icon { font-size: 1.15rem; line-height: 1; }
+  .bottom-nav-label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .bottom-nav-item.active { color: #eafff2; background: #14532d; font-weight: 700; }
+  .bottom-nav-item.more-btn { color: var(--muted); }
+
+  /* مساحة آمنة أسفل الشاشة + شريط علوي يحترم النوتش */
+  .view {
+    padding: 12px;
+    padding-bottom: calc(var(--bottomnav-h) + env(safe-area-inset-bottom) + 16px);
+  }
+  .topbar { padding-top: max(10px, env(safe-area-inset-top)); padding-bottom: 10px; }
+  .topbar-title { font-size: 1rem; }
+  .user-chip { display: none; }
+
+  /* البطاقات لا تقصّ العناصر اللاصقة */
+  .card { overflow: visible; }
+  .card-head { border-radius: var(--radius) var(--radius) 0 0; }
+
+  /* الأزرار الأساسية في شريط لاصق تحت الإبهام */
+  .form-actions {
+    position: sticky;
+    bottom: calc(var(--bottomnav-h) + env(safe-area-inset-bottom) + 8px);
+    z-index: 5;
+    margin-top: 4px;
+    padding: 10px;
+    border-radius: 12px;
+    background: rgba(19, 29, 48, 0.96);
+    border: 1px solid var(--line);
+    box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.3);
+  }
+  .form-actions .btn { flex: 1 1 45%; justify-content: center; }
+  .modal .form-actions, .modal-actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--card);
+    border-top: 1px solid var(--line);
+  }
+  .modal { max-height: 92vh; }
+  .modal-actions .btn { flex: 1 1 45%; justify-content: center; }
+
+  /* الجداول تصبح بطاقات مكدّسة */
+  .table-wrap { overflow: visible; }
+  .table, .table tbody, .table tr, .table td { display: block; width: 100%; }
+  .table thead { display: none; }
+  .table tbody tr {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card-2);
+    padding: 4px 12px;
+    margin-bottom: 10px;
+  }
+  .table tbody tr:hover { background: var(--card-2); }
+  .table td {
+    display: grid;
+    grid-template-columns: 42% 1fr;
+    gap: 8px;
+    align-items: start;
+    border: 0;
+    border-bottom: 1px dashed #22314a;
+    padding: 9px 0;
+    text-align: start;
+    word-break: break-word;
+  }
+  .table td:last-child { border-bottom: 0; }
+  .table td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 0.875rem;
+  }
+  .table td[data-label=""]::before { content: none; }
+  .table td[data-label=""] { display: block; padding-top: 10px; }
+  .table .align-end, .table .align-center { text-align: start; }
+  .table tfoot { display: block; }
+
+  /* الشبكات: النماذج عمود واحد، وشبكات بطاقات الإحصاء عمودان (أقصر تمريرًا وأسهل قراءة) */
+  .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: 1fr; }
+  .grid.cols-3:has(.stat), .grid.cols-4:has(.stat) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat-value { font-size: 1.15rem; }
+  .kv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .page-header { flex-direction: column; align-items: stretch; gap: 10px; }
+  .page-actions { margin-inline-start: 0; }
+  .page-actions .btn { flex: 1 1 45%; justify-content: center; }
+  .card-head { flex-wrap: wrap; }
+  .card-actions { margin-inline-start: 0; }
+  .row-actions .btn { min-height: var(--tap); }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; }
+  /* التنبيهات أعلى الشاشة على الهاتف حتى لا تغطي شريط الأزرار اللاصق أسفلها */
+  .toast-host {
+    inset-inline: 12px;
+    top: calc(env(safe-area-inset-top) + 62px);
+    bottom: auto;
+  }
+  .toast { font-size: 0.95rem; }
+  .login-screen { padding: 16px; }
+  .login-card { padding: 20px; }
+}
+
+/* الهاتف الصغير جدًا: عمود واحد للبطاقة */
+@media (max-width: 420px) {
+  .kv-grid { grid-template-columns: 1fr; }
+  .checkout-controls { grid-template-columns: 1fr 1fr; }
+  .bottom-nav-label { font-size: 0.875rem; }
+}
+
+/* شاشات عريضة: شريط سفلي مخفي وجداول حقيقية */
+@media (min-width: 900px) {
+  .bottom-nav, .sheet-overlay { display: none; }
+  .kv-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
 </style>
 </head>
 <body>
@@ -1476,7 +1766,7 @@ textarea.input { resize: vertical; }
     async pendingRecords() {
       const out = [];
       const types = await this.storage.getMeta("knownTypes", null);
-      const list = types || ["user", "role", "branch", "system", "plan", "player", "attendance", "payment", "item", "sale", "stockcount", "expense", "expensecategory", "audit", "conflict"];
+      const list = types || ["user", "role", "branch", "system", "plan", "player", "attendance", "payment", "item", "sale", "stockcount", "expense", "expensecategory", "productcategory", "audit", "conflict"];
       for (const type of list) {
         const rows = await this.storage.getAll(type);
         for (const row of rows) {
@@ -1492,7 +1782,7 @@ textarea.input { resize: vertical; }
         if (row.syncState === SYNC_STATES.CONFLICT) byState.conflict += 1;
         else byState.pending += 1;
       }
-      const types = ["user", "role", "branch", "system", "plan", "player", "attendance", "payment", "item", "sale", "stockcount", "expense", "expensecategory", "audit"];
+      const types = ["user", "role", "branch", "system", "plan", "player", "attendance", "payment", "item", "sale", "stockcount", "expense", "expensecategory", "productcategory", "audit"];
       let total = 0;
       for (const type of types) total += await this.storage.count(type);
       byState.synced = Math.max(0, total - byState.pending - byState.conflict);
@@ -1687,6 +1977,24 @@ textarea.input { resize: vertical; }
     let hex = "";
     for (const byte of bytes) hex += byte.toString(16).padStart(2, "0");
     return `u${hex}`;
+  }
+
+  /** رسائل عربية واضحة لأخطاء Firebase Auth بدل رسائلها الخام */
+  function cloudAuthErrorMessage(code, fallback = "") {
+    const c = String(code || "");
+    if (/EMAIL_NOT_FOUND|USER_NOT_FOUND|INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|INVALID_EMAIL/.test(c)) {
+      return "لا يوجد حساب سحابي بهذا الاسم، أو كلمة المرور غير صحيحة. إن كانت هذه أول مرة على هذا الجهاز فاضغط «إنشاء حساب سحابي»، وإلا فراجع كلمة المرور.";
+    }
+    if (/EMAIL_EXISTS/.test(c)) {
+      return "هذا الاسم له حساب سحابي بالفعل — استخدم «تسجيل الدخول إلى السحابة» بدل إنشاء حساب جديد.";
+    }
+    if (/WEAK_PASSWORD/.test(c)) {
+      return "كلمة المرور ضعيفة — Firebase يطلب 6 أحرف على الأقل. اكتب كلمة مرور من 6 أحرف أو أكثر.";
+    }
+    if (/TOO_MANY_ATTEMPTS_TRY_LATER/.test(c)) return "محاولات كثيرة في وقت قصير — انتظر دقيقة ثم أعد المحاولة.";
+    if (/OPERATION_NOT_ALLOWED/.test(c)) return "الدخول بالبريد غير مفعّل في مشروع Firebase — فعّل Email/Password من لوحة Firebase أولًا.";
+    if (/API key not valid|API_KEY_INVALID/.test(`${c} ${fallback}`)) return "مفتاح Firebase غير صحيح — راجع إعدادات السحابة.";
+    return "";
   }
 
   function cloudEmailFor(handle, gymId) {
@@ -2371,13 +2679,89 @@ textarea.input { resize: vertical; }
             : "تم تسجيل الدخول إلى السحابة."
         };
       } catch (err) {
-        const message = err && err.message ? err.message : "تعذر تسجيل الدخول إلى السحابة.";
+        const code = err && err.code ? err.code : "";
+        const message = cloudAuthErrorMessage(code, err && err.message) || "تعذر تسجيل الدخول إلى السحابة.";
         this.lastError = { message, at: nowISO() };
         await this.storage.setMeta(CLOUD_KEYS.lastError, this.lastError);
         this.state = this.auth && this.auth.isSignedIn() ? "idle" : "signed_out";
         this.message = message;
         this.emit();
-        return { ok: false, message, code: err && err.code ? err.code : "" };
+        return { ok: false, message, code };
+      }
+    }
+
+    // ------------------------------------------------------------ إنشاء حساب سحابي جديد
+    /** إنشاء حساب سحابي صريح لاسم مستخدم التطبيق (signUp على البريد المشتق) */
+    async signUp({ username, password, roleHint = null }) {
+      if (!this.isConfigured()) return { ok: false, message: "اضبط إعدادات Firebase أولًا." };
+      const handle = cloudHandleFor(username);
+      if (!handle) return { ok: false, message: "اكتب اسم المستخدم." };
+      if (!password) return { ok: false, message: "اكتب كلمة المرور." };
+      if (String(password).length < 6) {
+        return { ok: false, code: "WEAK_PASSWORD", message: "كلمة المرور قصيرة — Firebase يطلب 6 أحرف على الأقل. اكتب كلمة مرور من 6 أحرف أو أكثر." };
+      }
+      const email = cloudEmailFor(handle, this.config.gymId);
+      this.setState("syncing", "جارٍ إنشاء الحساب السحابي…");
+      try {
+        let session;
+        try {
+          session = await this.rest.signUp(email, password);
+        } catch (err) {
+          const code = err && err.code ? err.code : "";
+          if (/EMAIL_EXISTS/.test(code)) {
+            this.setState("signed_out", "الحساب موجود بالفعل");
+            return { ok: false, code: "EMAIL_EXISTS", message: "هذا الاسم له حساب سحابي بالفعل على هذا المشروع — استخدم «تسجيل الدخول إلى السحابة» بدل إنشاء حساب جديد." };
+          }
+          if (/WEAK_PASSWORD/.test(code)) {
+            this.setState("signed_out", "كلمة المرور ضعيفة");
+            return { ok: false, code: "WEAK_PASSWORD", message: "كلمة المرور ضعيفة — Firebase يطلب 6 أحرف على الأقل. اكتب كلمة مرور من 6 أحرف أو أكثر." };
+          }
+          throw err;
+        }
+        const uid = session.localId;
+        const idToken = session.idToken;
+        const membership = await this.ensureMembership({ uid, handle, username, idToken, roleHint });
+        await this.auth.save({
+          idToken,
+          refreshToken: session.refreshToken,
+          expiresAt: Date.now() + (Number(session.expiresIn) || 3600) * 1000,
+          uid,
+          email,
+          handle,
+          username: String(username),
+          roleKey: membership.roleKey || "staff",
+          roleName: membership.roleName || "",
+          owner: !!membership.owner,
+          gymId: this.config.gymId,
+          projectId: this.config.projectId,
+          signedInAt: nowISO()
+        });
+        const knownKey = "cloudKnownAccounts";
+        const known = (await this.storage.getMeta(knownKey, [])) || [];
+        if (!known.includes(email)) await this.storage.setMeta(knownKey, known.concat(email));
+        this.lastError = null;
+        await this.storage.setMeta(CLOUD_KEYS.lastError, null);
+        this.state = "idle";
+        this.message = membership.claimed ? "تم إنشاء الحساب السحابي — صار مالك السلسلة." : "تم إنشاء الحساب السحابي.";
+        this.emit();
+        return {
+          ok: true,
+          created: true,
+          claimed: !!membership.claimed,
+          owner: !!membership.owner,
+          uid,
+          email,
+          message: this.message
+        };
+      } catch (err) {
+        const code = err && err.code ? err.code : "";
+        const message = cloudAuthErrorMessage(code, err && err.message) || "تعذر إنشاء الحساب السحابي.";
+        this.lastError = { message, at: nowISO() };
+        await this.storage.setMeta(CLOUD_KEYS.lastError, this.lastError);
+        this.state = this.auth && this.auth.isSignedIn() ? "idle" : "signed_out";
+        this.message = message;
+        this.emit();
+        return { ok: false, message, code };
       }
     }
     /** أول حساب في السلسلة يملكها؛ وأي حساب آخر يحتاج دعوة من المدير */
@@ -2908,7 +3292,7 @@ textarea.input { resize: vertical; }
   };
 
   // ../energy-gym/js/core/migrations.js
-  var SCHEMA_VERSION = 3;
+  var SCHEMA_VERSION = 4;
   var MIGRATIONS = [
     {
       version: 1,
@@ -2971,6 +3355,48 @@ textarea.input { resize: vertical; }
         }));
         if (fixed.length) await storage.bulkPut("audit", fixed);
         return { auditRows: fixed.length };
+      }
+    },
+    {
+      version: 4,
+      name: "product-categories",
+      description: "فئات المنتجات: كيان مستقل (اسم + فئة أب + ترتيب) وربط كل صنف بفئة. الأصناف القديمة تُنقل إلى «غير مصنف» دون فقدان أي بيانات. الهجرة آمنة عند التكرار.",
+      async up(storage, _ctx) {
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const UNCATEGORIZED_ID2 = "pcat_seed_uncategorized";
+        const seeds = [
+          { id: UNCATEGORIZED_ID2, key: "uncategorized", name: "غير مصنف", order: 0 },
+          { id: "pcat_seed_honey", key: "honey", name: "عسل نحل", order: 10 },
+          { id: "pcat_seed_supplements", key: "supplements", name: "مكملات غذائية", order: 20 },
+          { id: "pcat_seed_drinks", key: "drinks", name: "مشروبات", order: 30 },
+          { id: "pcat_seed_snacks", key: "snacks", name: "سناكس", order: 40 },
+          { id: "pcat_seed_meal_plans", key: "meal_plans", name: "أنظمة غذائية", order: 50 },
+          { id: "pcat_seed_supplies", key: "supplies", name: "مستلزمات", order: 60 }
+        ];
+        const existing = await storage.getAll("productcategory");
+        const haveId = new Set(existing.map((row) => row.id));
+        const haveKey = new Set(existing.filter((row) => row.key).map((row) => row.key));
+        const missing = seeds.filter((seed) => !haveId.has(seed.id) && !haveKey.has(seed.key)).map((seed) => ({
+          ...seed,
+          type: "productcategory",
+          parentId: null,
+          active: true,
+          system: true,
+          notes: "",
+          createdAt: now,
+          updatedAt: now,
+          deleted: false,
+          syncState: "synced"
+        }));
+        if (missing.length) await storage.bulkPut("productcategory", missing);
+        const items = await storage.getAll("item");
+        const relinked = [];
+        for (const item of items) {
+          if (item.categoryId) continue;
+          relinked.push({ ...item, categoryId: UNCATEGORIZED_ID2, updatedAt: item.updatedAt || now });
+        }
+        if (relinked.length) await storage.bulkPut("item", relinked);
+        return { categoriesCreated: missing.length, itemsLinked: relinked.length };
       }
     }
   ];
@@ -3098,7 +3524,10 @@ textarea.input { resize: vertical; }
     }
     defaultRoute(session, can2) {
       const nav = this.navFor(session, can2);
-      return nav.length ? nav[0].path : "";
+      if (!nav.length) return "";
+      const roleKey = session && session.role ? session.role.key : "";
+      const preferred = nav.find((item) => Array.isArray(item.defaultFor) && item.defaultFor.includes(roleKey));
+      return (preferred || nav[0]).path;
     }
     async runSeeds(ctx2) {
       const out = [];
@@ -3220,7 +3649,7 @@ textarea.input { resize: vertical; }
     ]);
     const tbody = el("tbody", {}, rows.map((row) => {
       const tr = el("tr", { class: onRowClick ? "clickable" : "" }, columns.map((c) => {
-        const cell = el("td", { class: c.align ? `align-${c.align}` : "" });
+        const cell = el("td", { class: c.align ? `align-${c.align}` : "", "data-label": c.label || "" });
         const content = typeof c.render === "function" ? c.render(row) : row[c.key];
         if (content instanceof Node) cell.appendChild(content);
         else cell.textContent = content === null || content === void 0 ? "—" : String(content);
@@ -3463,6 +3892,8 @@ textarea.input { resize: vertical; }
       this.main = null;
       this.navHost = null;
       this.currentPath = "";
+      this.bottomNav = null;
+      this.moreOverlay = null;
       this.onHashChange = () => this.renderRoute();
     }
     start() {
@@ -3491,6 +3922,7 @@ textarea.input { resize: vertical; }
       this.navHost = el("nav", { class: "nav" });
       this.main = el("main", { class: "view", id: "view" });
       const navItems = this.registry.navFor(session, can);
+      this.navItems = navItems;
       for (const item of navItems) {
         this.navHost.appendChild(el("a", {
           class: "nav-link",
@@ -3532,6 +3964,8 @@ textarea.input { resize: vertical; }
       ]);
       clear(this.root);
       this.root.appendChild(el("div", { class: "layout" }, [sidebar, el("div", { class: "content" }, [topbar, this.main])]));
+      this.bottomNav = this.renderBottomNav(navItems);
+      this.root.appendChild(this.bottomNav);
       this.updateStatus();
     }
     async updateStatus() {
@@ -3570,10 +4004,95 @@ textarea.input { resize: vertical; }
       pill.className = `status-pill ${tone}`;
       pill.title = cloud && cloud.configured ? cloud.message : "البيانات محلية على هذا الجهاز";
     }
+    /** خمس وجهات رئيسية في شريط سفلي + «المزيد» لكل الباقي — يظهر على الهاتف فقط */
+    renderBottomNav(navItems) {
+      const flagged = navItems.filter((item) => item.primary);
+      const primary = (flagged.length ? flagged : navItems).slice(0, 5);
+      const rest = navItems.filter((item) => !primary.includes(item));
+      const bar = el("nav", { class: "bottom-nav", "aria-label": "التنقل الرئيسي" });
+      for (const item of primary) {
+        bar.appendChild(el("a", {
+          class: "bottom-nav-item",
+          href: `#/${item.path}`,
+          dataset: { path: item.path },
+          onClick: (event) => {
+            event.preventDefault();
+            this.navigate(item.path);
+          }
+        }, [
+          el("span", { class: "bottom-nav-icon", text: item.icon || "•" }),
+          el("span", { class: "bottom-nav-label", text: item.shortLabel || item.label })
+        ]));
+      }
+      if (rest.length) {
+        bar.appendChild(el("button", {
+          class: "bottom-nav-item more-btn",
+          type: "button",
+          "aria-label": "المزيد من الشاشات",
+          onClick: () => this.openMoreSheet(rest)
+        }, [
+          el("span", { class: "bottom-nav-icon", text: "⋯" }),
+          el("span", { class: "bottom-nav-label", text: "المزيد" })
+        ]));
+      }
+      return bar;
+    }
+    /** لوحة «المزيد»: بقية الشاشات + تسجيل الخروج + حالة الاتصال */
+    openMoreSheet(items) {
+      if (this.moreOverlay) return this.moreOverlay;
+      const close = () => {
+        if (!this.moreOverlay) return;
+        this.moreOverlay.remove();
+        this.moreOverlay = null;
+        document.removeEventListener("keydown", onKey);
+      };
+      const onKey = (event) => {
+        if (event.key === "Escape") close();
+      };
+      const rows = (items || []).map((item) => el("a", {
+        class: "sheet-row",
+        href: `#/${item.path}`,
+        dataset: { path: item.path },
+        onClick: (event) => {
+          event.preventDefault();
+          close();
+          this.navigate(item.path);
+        }
+      }, [
+        el("span", { class: "sheet-icon", text: item.icon || "•" }),
+        el("span", { class: "sheet-label", text: item.label })
+      ]));
+      const sheet = el("div", { class: "sheet" }, [
+        el("div", { class: "sheet-head" }, [
+          el("strong", { text: "كل الشاشات" }),
+          el("button", { class: "icon-btn", type: "button", text: "✕", "aria-label": "إغلاق", onClick: close })
+        ]),
+        el("div", { class: "sheet-body" }, rows.length ? rows : [el("p", { class: "muted small", text: "لا توجد شاشات أخرى لهذا الحساب." })]),
+        el("div", { class: "sheet-foot" }, [
+          el("button", { class: "btn danger block", type: "button", text: "تسجيل الخروج", onClick: () => {
+            close();
+            if (this.onLogout) this.onLogout();
+          } })
+        ])
+      ]);
+      const overlay = el("div", { class: "sheet-overlay", onClick: (event) => {
+        if (event.target === overlay) close();
+      } }, [sheet]);
+      document.body.appendChild(overlay);
+      document.addEventListener("keydown", onKey);
+      this.moreOverlay = overlay;
+      return overlay;
+    }
     setActiveNav(path) {
-      if (!this.navHost) return;
-      for (const link of Array.from(this.navHost.querySelectorAll(".nav-link"))) {
-        link.classList.toggle("active", link.dataset.path === path);
+      if (this.navHost) {
+        for (const link of Array.from(this.navHost.querySelectorAll(".nav-link"))) {
+          link.classList.toggle("active", link.dataset.path === path);
+        }
+      }
+      if (this.bottomNav) {
+        for (const link of Array.from(this.bottomNav.querySelectorAll(".bottom-nav-item"))) {
+          link.classList.toggle("active", link.dataset.path === path);
+        }
       }
       document.body.classList.remove("nav-open");
     }
@@ -3656,6 +4175,104 @@ textarea.input { resize: vertical; }
     ]);
   }
 
+  // ../energy-gym/js/core/poller.js
+  var SYNC_POLL_INTERVAL_MS = 45e3;
+  var SyncPoller = class {
+    constructor(ctx2, { intervalMs = SYNC_POLL_INTERVAL_MS, onPoll = null } = {}) {
+      this.ctx = ctx2;
+      this.intervalMs = Math.max(1e4, Number(intervalMs) || SYNC_POLL_INTERVAL_MS);
+      this.timer = null;
+      this.busy = false;
+      this.started = false;
+      this.onPoll = onPoll;
+      this.ticks = 0;
+      this.lastTickAt = null;
+      this.lastSkippedReason = "not-started";
+      this.onVisibility = () => this.handleVisibility();
+      this.onOnline = () => {
+        if (this.started) this.tick("online");
+      };
+    }
+    get doc() {
+      return typeof document === "undefined" ? null : document;
+    }
+    get win() {
+      return typeof window === "undefined" ? null : window;
+    }
+    cloud() {
+      return this.ctx && this.ctx.cloud ? this.ctx.cloud : null;
+    }
+    /** سبب التخطي، أو null إذا كان السحب مناسبًا الآن */
+    blockReason() {
+      const cloud = this.cloud();
+      if (!cloud) return "no-cloud";
+      if (!this.ctx.session || !this.ctx.session.user) return "no-session";
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return "offline";
+      if (this.doc && this.doc.visibilityState === "hidden") return "hidden";
+      if (this.busy) return "busy";
+      let status = null;
+      try {
+        status = cloud.status ? cloud.status() : null;
+      } catch (err) {
+        status = null;
+      }
+      if (!status || !status.configured) return "not-configured";
+      if (!status.signedIn) return "signed-out";
+      if (status.state === "syncing") return "syncing";
+      return null;
+    }
+    start() {
+      if (this.started) return this;
+      this.started = true;
+      this.timer = setInterval(() => this.tick("interval"), this.intervalMs);
+      if (this.doc && this.doc.addEventListener) this.doc.addEventListener("visibilitychange", this.onVisibility);
+      if (this.win && this.win.addEventListener) this.win.addEventListener("online", this.onOnline);
+      return this;
+    }
+    stop() {
+      this.started = false;
+      if (this.timer) {
+        clearInterval(this.timer);
+        this.timer = null;
+      }
+      if (this.doc && this.doc.removeEventListener) this.doc.removeEventListener("visibilitychange", this.onVisibility);
+      if (this.win && this.win.removeEventListener) this.win.removeEventListener("online", this.onOnline);
+      return this;
+    }
+    handleVisibility() {
+      if (!this.started) return;
+      if (this.doc && this.doc.visibilityState === "visible") this.tick("visible");
+    }
+    async tick(reason = "interval") {
+      if (!this.started) return { ok: false, skipped: true, reason: "not-started" };
+      const blocked = this.blockReason();
+      if (blocked) {
+        this.lastSkippedReason = blocked;
+        return { ok: false, skipped: true, reason: blocked };
+      }
+      const cloud = this.cloud();
+      this.busy = true;
+      this.lastTickAt = (/* @__PURE__ */ new Date()).toISOString();
+      try {
+        const result = await cloud.syncNow({ reason: `poll:${reason}`, silent: true });
+        this.ticks += 1;
+        this.lastSkippedReason = result && result.skipped ? result.message || "skipped" : null;
+        if (this.onPoll) {
+          try {
+            this.onPoll(result);
+          } catch (err) {
+          }
+        }
+        return result;
+      } catch (err) {
+        this.lastSkippedReason = "error";
+        return { ok: false, error: err && err.message ? err.message : String(err) };
+      } finally {
+        this.busy = false;
+      }
+    }
+  };
+
   // ../energy-gym/js/modules/dashboard/module.js
   async function renderDashboard(ctx2, params, shell2) {
     const session = ctx2.session;
@@ -3718,9 +4335,612 @@ textarea.input { resize: vertical; }
     title: "لوحة التحكم",
     icon: "🏠",
     order: 10,
-    nav: [{ path: "dashboard", label: "لوحة التحكم", icon: "🏠", permission: "report.view" }],
+    nav: [{ path: "dashboard", label: "لوحة التحكم", shortLabel: "الرئيسية", icon: "🏠", permission: "report.view", primary: true }],
     routes: [{ path: "dashboard", title: "لوحة التحكم", render: renderDashboard }],
     register() {
+    }
+  };
+
+  // ../energy-gym/js/modules/cashier/views.js
+  var PAYMENT_METHOD_OPTIONS = [
+    { value: "cash", label: "نقدي" },
+    { value: "card", label: "بطاقة" },
+    { value: "wallet", label: "محفظة إلكترونية" },
+    { value: "transfer", label: "تحويل بنكي" }
+  ];
+  var STATUS_TONES = { active: "success", expired: "warn", sessions_done: "warn", inactive: "muted", deleted: "muted" };
+  function tapRow({ title, sub = "", meta = null, tone = "", onClick, active = false }) {
+    return el("button", {
+      type: "button",
+      class: `tap-row ${active ? "active" : ""} ${tone ? `tone-${tone}` : ""}`.trim(),
+      onClick
+    }, [
+      el("span", { class: "tap-row-main" }, [
+        el("strong", { text: title }),
+        sub ? el("span", { class: "tap-row-sub", text: sub }) : null
+      ]),
+      meta ? el("span", { class: "tap-row-meta" }, [meta]) : null
+    ]);
+  }
+  async function renderCashier(ctx2, params, shell2) {
+    const session = ctx2.session;
+    const currency = ctx2.settings?.currency || "ج.م";
+    const playerRepo = ctx2.repos.get("player");
+    const saleRepo = ctx2.repos.get("sale");
+    const itemRepo = ctx2.repos.get("item");
+    const catRepo = ctx2.repos.get("productcategory");
+    const attendanceRepo = ctx2.repos.get("attendance");
+    const branches = await ctx2.repos.get("branch").list(session, { sortKey: "name", sortDir: "asc" });
+    const branchNames = new Map(branches.map((b) => [b.id, b.name]));
+    const plans = await ctx2.repos.get("plan").list(session);
+    const planNames = new Map(plans.map((p) => [p.id, p.name]));
+    const systems = await ctx2.repos.get("system").list(session);
+    const systemNames = new Map(systems.map((s) => [s.id, s.name]));
+    const categories = await catRepo.ordered(session).catch(() => []);
+    const items = await itemRepo.list(session, { sortKey: "name", sortDir: "asc" });
+    const inv = ctx2.services.inventory || {};
+    const stockOf2 = inv.stockOf || ((item, branchId) => Number((item.stockByBranch || {})[branchId] || 0));
+    const allowedBranches = (() => {
+      const ids = session.user && session.user.branchIds || [];
+      if (!ids.length) return branches;
+      const mine = branches.filter((b) => ids.includes(b.id));
+      return mine.length ? mine : branches;
+    })();
+    const state = {
+      query: "",
+      branchId: allowedBranches[0] ? allowedBranches[0].id : branches[0] ? branches[0].id : "",
+      playerId: null,
+      summary: null,
+      lastVisit: "",
+      unpaid: [],
+      categoryId: "",
+      productId: null,
+      qty: 1,
+      unit: "base"
+    };
+    let summaries = await ctx2.services.players.summaries(session);
+    const searchHost = el("div", { class: "stack tight" });
+    const playerHost = el("div", { class: "stack" });
+    const saleHost = el("div", { class: "stack" });
+    const refreshData = async () => {
+      summaries = await ctx2.services.players.summaries(session);
+      if (state.playerId) {
+        const found = summaries.find((row) => row.player.id === state.playerId);
+        if (found) state.summary = found;
+      }
+    };
+    function matches(query) {
+      const q = String(query || "").trim().toLowerCase();
+      if (!q) return [];
+      return summaries.filter((row) => {
+        const p = row.player;
+        const hay = `${p.name} ${p.code || ""} ${p.phone || ""}`.toLowerCase();
+        return hay.includes(q);
+      }).slice(0, 12);
+    }
+    function renderSearch() {
+      const results = matches(state.query);
+      searchHost.replaceChildren();
+      if (!state.query.trim()) {
+        searchHost.appendChild(el("p", { class: "muted small", text: "اكتب اسم اللاعب أو رقم الهاتف أو الكود — تظهر النتائج فورًا." }));
+        return;
+      }
+      if (!results.length) {
+        searchHost.appendChild(el("div", { class: "empty small" }, [
+          el("p", { text: "لا يوجد لاعب مطابق." }),
+          can(session, "player.create") ? btn({ label: "تسجيل لاعب جديد", variant: "primary", onClick: () => openNewPlayerFlow(state.query) }) : null
+        ]));
+        return;
+      }
+      for (const row of results) {
+        const p = row.player;
+        searchHost.appendChild(tapRow({
+          title: p.name,
+          sub: `${p.code || "بدون كود"} · ${p.phone || "بدون هاتف"} · ${branchNames.get(p.branchId) || "—"}`,
+          meta: el("span", { class: "stack tight end" }, [
+            badge(row.status.label, STATUS_TONES[row.status.key] || "default"),
+            el("span", { class: "muted small", text: `${row.sessions.remaining} جلسة متبقية` })
+          ]),
+          active: state.playerId === p.id,
+          onClick: () => selectPlayer(p.id)
+        }));
+      }
+    }
+    async function selectPlayer(playerId) {
+      state.playerId = playerId;
+      state.summary = summaries.find((row) => row.player.id === playerId) || null;
+      state.lastVisit = "";
+      state.unpaid = [];
+      try {
+        const last = await attendanceRepo.list(session, { playerId, sortKey: "at", sortDir: "desc", limit: 1 });
+        state.lastVisit = last[0] ? last[0].at : "";
+      } catch (err) {
+        state.lastVisit = "";
+      }
+      if (state.summary) {
+        state.unpaid = (state.summary.financials.instalments || []).filter((i) => !i.paid);
+      }
+      renderSearch();
+      renderPlayer();
+    }
+    function renderPlayer() {
+      playerHost.replaceChildren();
+      if (!state.summary) {
+        playerHost.appendChild(card({
+          title: "بطاقة اللاعب",
+          children: [el("p", { class: "muted small", text: "اختر لاعبًا من نتائج البحث لعرض بياناته وإجراء العمليات." })]
+        }));
+        return;
+      }
+      const { player, financials, sessions: balance, status } = state.summary;
+      const remaining = balance.remaining;
+      const canCheckIn = can(session, "attendance.log");
+      const canPay = can(session, "payment.add");
+      const canEdit = can(session, "player.edit");
+      const checkInButton = btn({
+        label: remaining > 0 ? "تسجيل حضور" : "لا يوجد رصيد — تجديد",
+        variant: remaining > 0 ? "primary" : "ghost",
+        disabled: !canCheckIn,
+        onClick: () => remaining > 0 ? doCheckIn(player) : toast("لا يوجد رصيد جلسات — جدّد الاشتراك أو بِع جلسة أولًا", "warn")
+      });
+      const actions = el("div", { class: "action-grid" }, [
+        checkInButton,
+        btn({ label: "بيع جلسة", onClick: () => openSellSession(player), disabled: !canPay || !canEdit }),
+        btn({ label: "تجديد الاشتراك", onClick: () => openRenew(player), disabled: !canEdit }),
+        btn({ label: "تسجيل دفعة", onClick: () => openPayment(player), disabled: !canPay }),
+        btn({
+          label: state.unpaid.length ? `سداد قسط (${state.unpaid.length})` : "سداد قسط",
+          onClick: () => openSettle(player),
+          disabled: !canPay || !state.unpaid.length
+        }),
+        btn({ label: "الملف الكامل", variant: "ghost", onClick: () => shell2.navigate(`player/${player.id}`) })
+      ]);
+      playerHost.appendChild(card({
+        title: player.name,
+        subtitle: `${player.code || "بدون كود"} · ${player.phone || "بدون هاتف"}`,
+        actions: [badge(status.label, STATUS_TONES[status.key] || "default")],
+        children: [
+          el("div", { class: "kv-grid" }, [
+            kv("الفرع", branchNames.get(player.branchId) || "—"),
+            kv("النظام", systemNames.get(player.systemId) || "—"),
+            kv("نوع الاشتراك", planNames.get(player.planId) || "—"),
+            kv("ينتهي في", player.endDate ? formatDate(player.endDate) : "—"),
+            kv("الجلسات المتبقية", balance.total ? `${remaining} من ${balance.total}` : "غير محدود"),
+            kv("المتأخر", money(financials.outstanding, currency)),
+            kv("آخر زيارة", state.lastVisit ? dateTimeText(state.lastVisit) : "لم يزر بعد"),
+            kv("المدفوع", money(financials.paid, currency))
+          ]),
+          actions
+        ]
+      }));
+    }
+    async function afterAction(message) {
+      toast(message, "success");
+      await refreshData();
+      if (state.playerId) await selectPlayer(state.playerId);
+      else {
+        renderSearch();
+        renderPlayer();
+      }
+    }
+    async function doCheckIn(player) {
+      try {
+        await playerRepo.logAttendance(session, player.id, {});
+        await afterAction(`تم تسجيل الحضور — ${player.name}`);
+      } catch (err) {
+        toast(err && err.message ? err.message : "تعذر تسجيل الحضور", "danger");
+      }
+    }
+    function openSellSession(player) {
+      const priceField = field({ name: "amount", label: "سعر الجلسة", type: "number", min: 0, step: 0.01, required: true, value: "" });
+      const methodField = field({ name: "method", label: "طريقة الدفع", type: "select", options: PAYMENT_METHOD_OPTIONS, value: "cash" });
+      const noteField = field({ name: "note", label: "ملاحظات", value: "جلسة إضافية" });
+      const builder = form({
+        fields: [priceField, methodField, noteField],
+        submitLabel: "بيع الجلسة وتحصيل المبلغ",
+        onCancel: () => dialog.close(),
+        onSubmit: async (values) => {
+          await playerRepo.update(session, player.id, { totalSessions: Number(player.totalSessions || 0) + 1 }, {
+            details: "بيع جلسة واحدة — إضافة إلى رصيد الجلسات"
+          });
+          await playerRepo.addPayment(session, {
+            playerId: player.id,
+            branchId: player.branchId,
+            amount: Number(values.amount),
+            kind: "sessions",
+            method: values.method,
+            note: values.note
+          });
+          dialog.close();
+          await afterAction(`تم بيع جلسة — ${money(Number(values.amount), currency)}`);
+        }
+      });
+      const dialog = modal({ title: `بيع جلسة — ${player.name}`, children: [builder.node] });
+    }
+    function openRenew(player) {
+      const activePlans = plans.filter((p) => p.active !== false);
+      const planField = field({
+        name: "planId",
+        label: "نوع الاشتراك",
+        type: "select",
+        required: true,
+        options: activePlans.map((p) => ({ value: p.id, label: `${p.name} — ${p.price}` })),
+        value: player.planId || (activePlans[0] ? activePlans[0].id : "")
+      });
+      const startField = field({ name: "startDate", label: "تاريخ البداية", type: "date", value: dayKey(/* @__PURE__ */ new Date()) });
+      const sessionsField = field({ name: "totalSessions", label: "عدد الجلسات", type: "number", min: 0, step: 1, value: "", hint: "اتركه فارغًا ليُحسب من نوع الاشتراك" });
+      const priceField = field({ name: "agreedPrice", label: "قيمة الاشتراك", type: "number", min: 0, step: 0.01, value: "", hint: "اتركه فارغًا ليُؤخذ من نوع الاشتراك" });
+      const payField = field({ name: "paidNow", label: "المبلغ المحصّل الآن", type: "number", min: 0, step: 0.01, value: "" });
+      const methodField = field({ name: "method", label: "طريقة الدفع", type: "select", options: PAYMENT_METHOD_OPTIONS, value: "cash" });
+      const builder = form({
+        fields: [planField, startField, sessionsField, priceField, payField, methodField],
+        submitLabel: "تجديد وتحصيل",
+        onCancel: () => dialog.close(),
+        onSubmit: async (values) => {
+          const payload = { planId: values.planId, startDate: values.startDate };
+          if (values.totalSessions !== "") payload.totalSessions = values.totalSessions;
+          if (values.agreedPrice !== "") payload.agreedPrice = values.agreedPrice;
+          await playerRepo.renew(session, player.id, payload);
+          const paid = Number(values.paidNow || 0);
+          if (paid > 0) {
+            await playerRepo.addPayment(session, {
+              playerId: player.id,
+              branchId: player.branchId,
+              amount: paid,
+              kind: "subscription",
+              method: values.method,
+              note: "تجديد اشتراك"
+            });
+          }
+          dialog.close();
+          await afterAction(paid > 0 ? `تم التجديد وتحصيل ${money(paid, currency)}` : "تم تجديد الاشتراك");
+        }
+      });
+      const dialog = modal({ title: `تجديد اشتراك — ${player.name}`, children: [builder.node] });
+    }
+    function openPayment(player) {
+      const outstanding = state.summary ? state.summary.financials.outstanding : 0;
+      const amountField = field({ name: "amount", label: "المبلغ", type: "number", min: 0.01, step: 0.01, required: true, value: outstanding > 0 ? outstanding : "" });
+      const kindField = field({
+        name: "kind",
+        label: "نوع الدفعة",
+        type: "select",
+        value: "subscription",
+        options: [{ value: "subscription", label: "اشتراك" }, { value: "sessions", label: "جلسات" }, { value: "other", label: "أخرى" }]
+      });
+      const methodField = field({ name: "method", label: "طريقة الدفع", type: "select", options: PAYMENT_METHOD_OPTIONS, value: "cash" });
+      const noteField = field({ name: "note", label: "ملاحظات", value: "" });
+      const builder = form({
+        fields: [amountField, kindField, methodField, noteField],
+        submitLabel: "تحصيل الدفعة",
+        onCancel: () => dialog.close(),
+        onSubmit: async (values) => {
+          await playerRepo.addPayment(session, { ...values, playerId: player.id, branchId: player.branchId });
+          dialog.close();
+          await afterAction(`تم تحصيل ${money(Number(values.amount), currency)}`);
+        }
+      });
+      const dialog = modal({ title: `دفعة — ${player.name}`, children: [builder.node] });
+    }
+    function openSettle(player) {
+      if (!state.unpaid.length) {
+        toast("لا توجد أقساط مستحقة على هذا اللاعب", "warn");
+        return;
+      }
+      const first = state.unpaid[0];
+      const options = state.unpaid.map((i) => ({ value: i.id, label: `${i.dueDate} — ${money(i.amount, currency)}` }));
+      const instalmentField = field({ name: "instalmentId", label: "القسط", type: "select", required: true, options, value: first.id });
+      const methodField = field({ name: "method", label: "طريقة الدفع", type: "select", options: PAYMENT_METHOD_OPTIONS, value: "cash" });
+      const builder = form({
+        fields: [instalmentField, methodField],
+        submitLabel: "تسجيل السداد",
+        onCancel: () => dialog.close(),
+        onSubmit: async (values) => {
+          await playerRepo.payInstalment(session, player.id, values.instalmentId, { method: values.method });
+          dialog.close();
+          await afterAction("تم سداد القسط");
+        }
+      });
+      const dialog = modal({ title: `سداد قسط — ${player.name}`, children: [builder.node] });
+    }
+    function openNewPlayerFlow(prefillName = "") {
+      const host = el("div", { class: "stack" });
+      const dialog = modal({ title: "لاعب جديد — خطوة 1 من 2", wide: true, children: [host] });
+      const planChoices = plans.filter((p) => p.active !== false);
+      const nameField = field({ name: "name", label: "اسم اللاعب", required: true, value: prefillName });
+      const phoneField = field({ name: "phone", label: "الهاتف", placeholder: "+20..." });
+      const branchField2 = field({
+        name: "branchId",
+        label: "الفرع",
+        type: "select",
+        required: true,
+        options: allowedBranches.map((b) => ({ value: b.id, label: b.name })),
+        value: state.branchId
+      });
+      const systemField = field({
+        name: "systemId",
+        label: "النظام",
+        type: "select",
+        options: [{ value: "", label: "— بدون —" }, ...systems.filter((s) => s.active !== false).map((s) => ({ value: s.id, label: s.name }))],
+        value: ""
+      });
+      const planField = field({
+        name: "planId",
+        label: "نوع الاشتراك",
+        type: "select",
+        options: [{ value: "", label: "— بدون —" }, ...planChoices.map((p) => ({ value: p.id, label: `${p.name} — ${p.price}` }))],
+        value: planChoices[0] ? planChoices[0].id : ""
+      });
+      const startField = field({ name: "startDate", label: "بداية الاشتراك", type: "date", value: dayKey(/* @__PURE__ */ new Date()) });
+      const priceField = field({ name: "agreedPrice", label: "قيمة الاشتراك", type: "number", min: 0, step: 0.01, value: "", hint: "اتركه فارغًا ليُؤخذ من نوع الاشتراك" });
+      const step1 = form({
+        fields: [nameField, phoneField, branchField2, systemField, planField, startField, priceField],
+        submitLabel: "تسجيل ومتابعة للتحصيل",
+        onCancel: () => dialog.close(),
+        note: "الحد الأدنى: الاسم والفرع. باقي البيانات يمكن إضافتها لاحقًا من ملف اللاعب.",
+        onSubmit: async (values) => {
+          const payload = { ...values };
+          if (payload.agreedPrice === "") delete payload.agreedPrice;
+          if (!payload.planId) delete payload.planId;
+          if (!payload.systemId) delete payload.systemId;
+          const created = await playerRepo.register(session, payload);
+          state.branchId = created.branchId || state.branchId;
+          dialog.close();
+          await refreshData();
+          await selectPlayer(created.id);
+          toast(`تم تسجيل ${created.name} — ${created.totalSessions || 0} جلسة`, "success");
+          openPaymentStep(created);
+        }
+      });
+      host.appendChild(step1.node);
+      function openPaymentStep(created) {
+        const outstanding = Number(created.agreedPrice || 0);
+        const amountField = field({ name: "amount", label: "المبلغ المحصّل الآن", type: "number", min: 0, step: 0.01, value: outstanding > 0 ? outstanding : "" });
+        const methodField = field({ name: "method", label: "طريقة الدفع", type: "select", options: PAYMENT_METHOD_OPTIONS, value: "cash" });
+        const summary = el("div", { class: "kv-grid" }, [
+          kv("اللاعب", created.name),
+          kv("الفرع", branchNames.get(created.branchId) || "—"),
+          kv("نوع الاشتراك", planNames.get(created.planId) || "—"),
+          kv("ينتهي في", created.endDate ? formatDate(created.endDate) : "—"),
+          kv("قيمة الاشتراك", money(created.agreedPrice || 0, currency)),
+          kv("عدد الجلسات", created.totalSessions ? String(created.totalSessions) : "غير محدود")
+        ]);
+        const step2 = form({
+          fields: [amountField, methodField],
+          submitLabel: "تحصيل وإنهاء",
+          cancelLabel: "تحصيل لاحقًا",
+          onCancel: () => stepDialog.close(),
+          onSubmit: async (values) => {
+            const amount = Number(values.amount || 0);
+            if (amount > 0) {
+              await playerRepo.addPayment(session, {
+                playerId: created.id,
+                branchId: created.branchId,
+                amount,
+                kind: "subscription",
+                method: values.method,
+                note: "تحصيل عند التسجيل"
+              });
+            }
+            stepDialog.close();
+            await afterAction(amount > 0 ? `تم تحصيل ${money(amount, currency)}` : "تم التسجيل بدون تحصيل");
+          }
+        });
+        const stepDialog = modal({
+          title: "لاعب جديد — خطوة 2 من 2: الاشتراك والتحصيل",
+          wide: true,
+          children: [summary, el("hr", { class: "sep" }), step2.node]
+        });
+      }
+    }
+    function productsInCategory() {
+      const list = items.filter((item) => item.active !== false);
+      if (!state.categoryId) return list;
+      return list.filter((item) => (item.categoryId || "") === state.categoryId);
+    }
+    function renderSale() {
+      const cats = categories.slice();
+      const counts = /* @__PURE__ */ new Map();
+      for (const item of items) {
+        const key = item.categoryId || "";
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+      const chips = el("div", { class: "chip-row" }, [
+        el("button", {
+          type: "button",
+          class: `chip ${state.categoryId === "" ? "active" : ""}`,
+          onClick: () => {
+            state.categoryId = "";
+            state.productId = null;
+            renderSale();
+          },
+          text: `كل المنتجات (${items.length})`
+        }),
+        ...cats.map((cat) => el("button", {
+          type: "button",
+          class: `chip ${state.categoryId === cat.id ? "active" : ""}`,
+          onClick: () => {
+            state.categoryId = cat.id;
+            state.productId = null;
+            renderSale();
+          },
+          text: `${cat.depth ? "— " : ""}${cat.name} (${counts.get(cat.id) || 0})`
+        }))
+      ]);
+      const list = productsInCategory();
+      const rows = list.length ? el("div", { class: "stack tight" }, list.map((item) => {
+        const available = stockOf2(item, state.branchId);
+        return tapRow({
+          title: item.name,
+          sub: `${money(item.salePrice, currency)} · ${available > 0 ? `متاح ${available}` : "غير متوفر"}`,
+          active: state.productId === item.id,
+          tone: available > 0 ? "" : "muted",
+          onClick: () => {
+            state.productId = item.id;
+            state.qty = 1;
+            state.unit = "base";
+            renderSale();
+          }
+        });
+      })) : el("div", { class: "empty small", text: "لا توجد منتجات في هذه الفئة." });
+      const selected = items.find((item) => item.id === state.productId) || null;
+      const checkout = selected ? (() => {
+        const factor = Math.max(1, Number(selected.conversionFactor) || 1);
+        const unitPrice = Number(selected.salePrice || 0);
+        const liveQtyBase = () => state.unit === "carton" ? state.qty * factor : state.qty;
+        const available = stockOf2(selected, state.branchId);
+        const totalNode = el("strong", { text: money(unitPrice * liveQtyBase(), currency) });
+        const qtyInput = el("input", {
+          class: "input qty-input",
+          type: "number",
+          min: "1",
+          step: "1",
+          value: String(state.qty),
+          inputmode: "numeric",
+          onInput: (event) => {
+            state.qty = Math.max(1, Math.round(Number(event.target.value) || 1));
+            totalNode.textContent = money(unitPrice * liveQtyBase(), currency);
+          },
+          onChange: (event) => {
+            state.qty = Math.max(1, Math.round(Number(event.target.value) || 1));
+            event.target.value = String(state.qty);
+            totalNode.textContent = money(unitPrice * liveQtyBase(), currency);
+          }
+        });
+        const unitSelect = el("select", {
+          class: "input",
+          onChange: (event) => {
+            state.unit = event.target.value;
+            renderSale();
+          }
+        }, [
+          el("option", { value: "base", text: `وحدة (${selected.baseUnit || "وحدة"})` }),
+          el("option", { value: "carton", text: `كرتونة (${factor})` })
+        ]);
+        unitSelect.value = state.unit;
+        return el("div", { class: "checkout" }, [
+          el("div", { class: "checkout-head" }, [
+            el("strong", { text: selected.name }),
+            el("span", { class: "muted small", text: `المتاح: ${available}` })
+          ]),
+          el("div", { class: "checkout-controls" }, [
+            el("label", { class: "field" }, [el("span", { class: "field-label", text: "الكمية" }), qtyInput]),
+            el("label", { class: "field" }, [el("span", { class: "field-label", text: "الوحدة" }), unitSelect])
+          ]),
+          el("div", { class: "checkout-total" }, [
+            el("span", { text: "الإجمالي" }),
+            totalNode
+          ]),
+          btn({
+            label: "تحصيل وبيع",
+            variant: "primary block",
+            disabled: !can(session, "inventory.sell"),
+            onClick: () => sellProduct(selected, liveQtyBase())
+          }),
+          !can(session, "inventory.sell") ? el("p", { class: "muted small", text: "البيع يحتاج صلاحية «تسجيل بيع منتج»." }) : null,
+          available < liveQtyBase() ? el("p", { class: "danger-text small", text: "الكمية أكبر من المخزون المتاح في هذا الفرع." }) : null
+        ]);
+      })() : el("p", { class: "muted small", text: "اختر منتجًا لإتمام البيع." });
+      saleHost.replaceChildren(chips, rows, checkout);
+    }
+    async function sellProduct(item, qtyBase) {
+      try {
+        const sale = await saleRepo.sell(session, {
+          itemId: item.id,
+          branchId: state.branchId,
+          qty: qtyBase,
+          unit: "base",
+          playerId: state.playerId || null
+        });
+        state.productId = null;
+        state.qty = 1;
+        renderSale();
+        toast(`تم البيع — ${item.name} × ${sale.qtyBase} = ${money(sale.total, currency)}`, "success");
+      } catch (err) {
+        toast(err && err.message ? err.message : "تعذر تسجيل البيع", "danger");
+      }
+    }
+    const branchField = field({
+      name: "branchId",
+      label: "فرع العملية",
+      type: "select",
+      options: allowedBranches.map((b) => ({ value: b.id, label: b.name })),
+      value: state.branchId,
+      onChange: (value) => {
+        state.branchId = value;
+        renderSale();
+      }
+    });
+    const searchInput = el("input", {
+      class: "input search-input",
+      type: "search",
+      placeholder: "اسم اللاعب أو الهاتف أو الكود",
+      autocomplete: "off",
+      onInput: (event) => {
+        state.query = event.target.value;
+        renderSearch();
+      }
+    });
+    const desk = await (async () => {
+      try {
+        return await ctx2.services.cashier.deskSummary(session);
+      } catch (err) {
+        return { total: summaries.length, active: 0, withBalance: 0 };
+      }
+    })();
+    renderSearch();
+    renderPlayer();
+    renderSale();
+    return page({
+      title: "الكاشير",
+      subtitle: "مكتب الاستقبال: بحث، حضور، تجديد، دفعات، وبيع منتجات — يعمل بدون إنترنت",
+      actions: can(session, "player.create") ? [btn({ label: "+ لاعب جديد", variant: "primary", onClick: () => openNewPlayerFlow("") })] : [],
+      children: [
+        el("div", { class: "grid cols-3" }, [
+          statCard({ label: "اللاعبون", value: String(desk.total) }),
+          statCard({ label: "اشتراكات نشطة", value: String(desk.active), tone: "success" }),
+          statCard({ label: "عليهم متأخرات", value: String(desk.withBalance), tone: desk.withBalance ? "warn" : "default" })
+        ]),
+        card({
+          title: "بحث عن لاعب",
+          children: [el("div", { class: "cashier-branch" }, [branchField.node]), searchInput, searchHost]
+        }),
+        playerHost,
+        card({
+          title: "بيع منتج سريع",
+          subtitle: "اختر الفئة ثم المنتج ثم الكمية — يُخصم من مخزون الفرع فورًا",
+          children: [saleHost]
+        })
+      ]
+    });
+  }
+
+  // ../energy-gym/js/modules/cashier/module.js
+  var module_default2 = {
+    id: "cashier",
+    title: "الكاشير",
+    icon: "💰",
+    order: 15,
+    nav: [{
+      path: "cashier",
+      label: "الكاشير",
+      icon: "💰",
+      permission: "player.view",
+      primary: true,
+      // شاشة الهبوط لدور الاستقبال ومشرف الوردية (توجيه واجهة فقط — الصلاحيات لم تتغير)
+      defaultFor: ["reception", "shift_supervisor"]
+    }],
+    routes: [{ path: "cashier", title: "الكاشير", render: renderCashier }],
+    register(ctx2) {
+      ctx2.services.cashier = {
+        /** ملخص سريع لشريط المكتب: من عليه متأخرات اليوم */
+        async deskSummary(session) {
+          const rows = await ctx2.services.players.summaries(session);
+          const active = rows.filter((r) => r.status.key === "active").length;
+          const dues = rows.reduce((acc, r) => acc + (r.financials.outstanding > 0 ? 1 : 0), 0);
+          return { total: rows.length, active, withBalance: dues };
+        }
+      };
     }
   };
 
@@ -4000,7 +5220,7 @@ textarea.input { resize: vertical; }
   ];
 
   // ../energy-gym/js/modules/branches/module.js
-  var module_default2 = {
+  var module_default3 = {
     id: "branches",
     title: "الفروع",
     icon: "🏢",
@@ -4411,7 +5631,7 @@ textarea.input { resize: vertical; }
   ];
 
   // ../energy-gym/js/modules/subscriptions/module.js
-  var module_default3 = {
+  var module_default4 = {
     id: "subscriptions",
     title: "الأنظمة والاشتراكات",
     icon: "📋",
@@ -4970,10 +6190,24 @@ textarea.input { resize: vertical; }
       );
     }
     render();
+    async function exportFullCsv() {
+      try {
+        const csv = await ctx2.services.players.exportPlayersFullCSV(session);
+        const summary = ctx2.services.players.playerCsvSummary(csv);
+        downloadFile(`${ctx2.services.players.PLAYER_CSV_FILENAME_PREFIX}-${dayKey(/* @__PURE__ */ new Date())}.csv`, csv, "text/csv;charset=utf-8");
+        toast(`تم تصدير ${summary.rows} لاعب × ${summary.columns} عمود — UTF-8 مع BOM`, "success");
+      } catch (err) {
+        toast(err && err.message ? err.message : "تعذر تصدير الملف", "danger");
+      }
+    }
+    const pageActions = [
+      can(session, "customer.export") ? btn({ label: "تصدير CSV كامل", onClick: exportFullCsv }) : null,
+      can(session, "player.create") ? btn({ label: "+ تسجيل لاعب", variant: "primary", onClick: () => openPlayerForm(ctx2, shell2, null) }) : null
+    ].filter(Boolean);
     return page({
       title: "اللاعبون",
       subtitle: "الملف الكامل لكل لاعب: البيانات، الاشتراك، الجلسات، الدفعات والأقساط",
-      actions: can(session, "player.create") ? [btn({ label: "+ تسجيل لاعب", variant: "primary", onClick: () => openPlayerForm(ctx2, shell2, null) })] : [],
+      actions: pageActions,
       children: [host]
     });
   }
@@ -5165,6 +6399,41 @@ textarea.input { resize: vertical; }
     );
     return `${includeBom ? UTF8_BOM : ""}${[header, ...body].join("\r\n")}\r
 `;
+  }
+  function parseCSV(text) {
+    const src = String(text === null || text === void 0 ? "" : text).replace(/^\uFEFF/, "");
+    const rows = [];
+    let row = [];
+    let field2 = "";
+    let inQuotes = false;
+    for (let i = 0; i < src.length; i += 1) {
+      const ch = src[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (src[i + 1] === '"') {
+            field2 += '"';
+            i += 1;
+          } else inQuotes = false;
+        } else field2 += ch;
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ",") {
+        row.push(field2);
+        field2 = "";
+      } else if (ch === "\r") {
+      } else if (ch === "\n") {
+        row.push(field2);
+        rows.push(row);
+        row = [];
+        field2 = "";
+      } else field2 += ch;
+    }
+    if (field2 !== "" || row.length) {
+      row.push(field2);
+      rows.push(row);
+    }
+    const header = rows.shift() || [];
+    return { header, rows };
   }
 
   // ../energy-gym/js/modules/players/export.js
@@ -5378,13 +6647,144 @@ textarea.input { resize: vertical; }
     };
   }
 
+  // ../energy-gym/js/modules/players/csv.js
+  var PLAYER_CSV_COLUMNS = [
+    { key: "name", label: "الاسم" },
+    { key: "code", label: "الكود" },
+    { key: "phone", label: "الهاتف" },
+    { key: "gender", label: "النوع" },
+    { key: "birthDate", label: "تاريخ الميلاد" },
+    { key: "nationalId", label: "الرقم القومي" },
+    { key: "address", label: "العنوان" },
+    { key: "emergencyContact", label: "رقم الطوارئ" },
+    { key: "branchName", label: "الفرع" },
+    { key: "systemName", label: "النظام" },
+    { key: "planName", label: "نوع الاشتراك" },
+    { key: "planCategoryLabel", label: "فئة الاشتراك" },
+    { key: "startDate", label: "بداية الاشتراك" },
+    { key: "endDate", label: "نهاية الاشتراك" },
+    { key: "statusLabel", label: "الحالة" },
+    { key: "totalSessions", label: "إجمالي الجلسات" },
+    { key: "usedSessions", label: "الجلسات المستخدمة" },
+    { key: "remainingSessions", label: "الجلسات المتبقية" },
+    { key: "agreedPrice", label: "قيمة الاشتراك" },
+    { key: "totalPaid", label: "إجمالي المدفوع" },
+    { key: "outstanding", label: "المتبقي على اللاعب" },
+    { key: "instalmentsCount", label: "عدد الأقساط" },
+    { key: "instalmentsTotal", label: "إجمالي الأقساط" },
+    { key: "instalmentsPaid", label: "الأقساط المسددة" },
+    { key: "instalmentsRemaining", label: "الأقساط غير المسددة" },
+    { key: "instalmentsDetail", label: "تفاصيل الأقساط (تاريخ:مبلغ:حالة)" },
+    { key: "nextInstalment", label: "أقرب قسط مستحق" },
+    { key: "paymentsCount", label: "عدد الدفعات" },
+    { key: "lastVisit", label: "آخر زيارة" },
+    { key: "visitsCount", label: "عدد مرات الحضور" },
+    { key: "notes", label: "ملاحظات" },
+    { key: "activeLabel", label: "مفعّل" },
+    { key: "id", label: "معرّف السجل" },
+    { key: "createdAt", label: "تاريخ التسجيل" },
+    { key: "updatedAt", label: "آخر تحديث" }
+  ];
+  var GENDER_LABELS = { male: "ذكر", female: "أنثى" };
+  var PLAN_CATEGORY_LABELS = { fixed: "اشتراك ثابت", sessions: "باكدج جلسات", custom: "برنامج مخصص" };
+  function safeDate(value) {
+    if (!value) return "";
+    const text = String(value);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+    const date = new Date(text);
+    return isNaN(date.getTime()) ? "" : formatDate(date);
+  }
+  function playerCsvRows(records) {
+    const branches = records.branches || [];
+    const systems = records.systems || [];
+    const plans = records.plans || [];
+    const payments = records.payments || [];
+    const attendance = records.attendance || [];
+    const branchName = (id) => (branches.find((b) => b.id === id) || {}).name || "";
+    const systemName = (id) => (systems.find((s) => s.id === id) || {}).name || "";
+    const planOf = (id) => plans.find((p) => p.id === id) || null;
+    const visitsByPlayer = /* @__PURE__ */ new Map();
+    for (const row of attendance) {
+      if (!row || row.deleted || !row.playerId) continue;
+      const current = visitsByPlayer.get(row.playerId) || { count: 0, last: "" };
+      current.count += 1;
+      const at = row.at || row.createdAt || "";
+      if (at && String(at) > String(current.last)) current.last = at;
+      visitsByPlayer.set(row.playerId, current);
+    }
+    return (records.players || []).filter((p) => !p.deleted).map((player) => {
+      const fin = playerFinancials(player, payments);
+      const status = playerStatus(player);
+      const balance = sessionBalance(player);
+      const plan = planOf(player.planId);
+      const visits = visitsByPlayer.get(player.id) || { count: 0, last: "" };
+      const instalments = fin.instalments || [];
+      const unpaid = instalments.filter((i) => !i.paid);
+      const detail = instalments.map((i) => `${i.dueDate || "?"}:${i.amount}:${i.paid ? "مسدد" : "غير مسدد"}`).join(" | ");
+      return {
+        name: player.name || "",
+        code: player.code || "",
+        phone: player.phone || "",
+        gender: GENDER_LABELS[player.gender] || player.gender || "",
+        birthDate: safeDate(player.birthDate),
+        nationalId: player.nationalId || "",
+        address: player.address || "",
+        emergencyContact: player.emergencyContact || "",
+        branchName: branchName(player.branchId),
+        systemName: systemName(player.systemId),
+        planName: plan ? plan.name : "",
+        planCategoryLabel: plan ? PLAN_CATEGORY_LABELS[plan.category] || plan.category : "",
+        startDate: safeDate(player.startDate),
+        endDate: safeDate(player.endDate),
+        statusLabel: status.label,
+        totalSessions: balance.total,
+        usedSessions: balance.used,
+        remainingSessions: balance.remaining,
+        agreedPrice: fin.agreed,
+        totalPaid: fin.paid,
+        outstanding: fin.outstanding,
+        instalmentsCount: instalments.length,
+        instalmentsTotal: fin.instalmentsTotal,
+        instalmentsPaid: fin.instalmentsPaid,
+        instalmentsRemaining: fin.instalmentsRemaining,
+        instalmentsDetail: detail,
+        nextInstalment: unpaid.length ? `${unpaid[0].dueDate || ""}:${unpaid[0].amount}` : "",
+        paymentsCount: (fin.payments || []).length,
+        lastVisit: safeDate(visits.last),
+        visitsCount: visits.count,
+        notes: player.notes || "",
+        activeLabel: player.active === false ? "لا" : "نعم",
+        id: player.id || "",
+        createdAt: safeDate(player.createdAt),
+        updatedAt: safeDate(player.updatedAt)
+      };
+    });
+  }
+  function playerFullCSV(records) {
+    const rows = playerCsvRows(records);
+    const columns = PLAYER_CSV_COLUMNS.map((c) => ({ key: c.key, label: c.label }));
+    const csv = toCSV(columns, rows);
+    if (!csv.startsWith(UTF8_BOM)) throw new Error("BOM مفقود في ملف تصدير اللاعبين");
+    return csv;
+  }
+  function playerCsvSummary(csv) {
+    const parsed = parseCSV(csv);
+    return {
+      columns: parsed.header.length,
+      rows: parsed.rows.length,
+      bom: String(csv).startsWith(UTF8_BOM),
+      header: parsed.header
+    };
+  }
+  var PLAYER_CSV_FILENAME_PREFIX = "energy-gym-players";
+
   // ../energy-gym/js/modules/players/module.js
-  var module_default4 = {
+  var module_default5 = {
     id: "players",
     title: "اللاعبون",
     icon: "🏋️",
     order: 40,
-    nav: [{ path: "players", label: "اللاعبون", icon: "🏋️", permission: "player.view" }],
+    nav: [{ path: "players", label: "اللاعبون", icon: "🏋️", permission: "player.view", primary: true }],
     routes: [
       { path: "players", title: "اللاعبون", render: renderPlayers },
       { path: "player", title: "ملف اللاعب", render: renderPlayerProfile }
@@ -5409,6 +6809,14 @@ textarea.input { resize: vertical; }
           const records = await loadForExport(ctx2, session);
           return customerCSV(records);
         },
+        // تصدير كامل: كل حقل، كل قسط بتاريخه، آخر زيارة، والمعرّف
+        exportPlayersFullCSV: async (session) => {
+          const records = await loadForFullExport(ctx2, session);
+          return playerFullCSV(records);
+        },
+        playerCsvSummary,
+        PLAYER_CSV_COLUMNS,
+        PLAYER_CSV_FILENAME_PREFIX,
         fieldMappingTemplate,
         exampleCustomerCSV,
         exampleCustomerJSON,
@@ -5416,6 +6824,11 @@ textarea.input { resize: vertical; }
       };
     }
   };
+  async function loadForFullExport(ctx2, session) {
+    const repo = ctx2.repos;
+    const base = await loadForExport(ctx2, session);
+    return { ...base, attendance: await repo.get("attendance").list(session, { sortKey: "at", sortDir: "desc" }) };
+  }
   async function loadForExport(ctx2, session) {
     const repo = ctx2.repos;
     return {
@@ -5500,6 +6913,7 @@ textarea.input { resize: vertical; }
       const out = { ...input };
       out.name = requiredText(out.name, "name", "اسم الصنف");
       out.category = String(out.category || "other");
+      out.categoryId = String(out.categoryId || "").trim() || null;
       out.baseUnit = String(out.baseUnit || "bag");
       out.conversionFactor = Math.max(1, Math.round(toNumber(out.conversionFactor, 1)));
       out.purchasePrice = round2(Math.max(0, toNumber(out.purchasePrice, 0)));
@@ -5698,6 +7112,101 @@ textarea.input { resize: vertical; }
     }
   };
 
+  // ../energy-gym/js/modules/inventory/categories.js
+  var UNCATEGORIZED_KEY = "uncategorized";
+  var UNCATEGORIZED_NAME = "غير مصنف";
+  var UNCATEGORIZED_ID = "pcat_seed_uncategorized";
+  var SEED_PRODUCT_CATEGORIES = [
+    { key: "honey", name: "عسل نحل", order: 10 },
+    { key: "supplements", name: "مكملات غذائية", order: 20 },
+    { key: "drinks", name: "مشروبات", order: 30 },
+    { key: "snacks", name: "سناكس", order: 40 },
+    { key: "meal_plans", name: "أنظمة غذائية", order: 50 },
+    { key: "supplies", name: "مستلزمات", order: 60 }
+  ];
+  var productCategoryEntity = defineEntity({
+    type: "productcategory",
+    label: "فئة منتجات",
+    module: "inventory",
+    scope: "none",
+    permissions: { read: "inventory.view", create: "inventory.manage", update: "inventory.manage", delete: "inventory.manage" },
+    validate(input) {
+      const out = { ...input };
+      out.name = requiredText(out.name, "name", "اسم الفئة");
+      out.key = String(out.key || "").trim();
+      out.parentId = String(out.parentId || "") || null;
+      out.order = Math.round(toNumber(out.order, 100));
+      out.active = out.active === void 0 ? true : !!out.active;
+      out.notes = String(out.notes || "").trim();
+      if (out.parentId && out.id && out.parentId === out.id) {
+        throw Object.assign(new Error("لا يمكن أن تكون الفئة أبًا لنفسها"), { field: "parentId" });
+      }
+      return out;
+    }
+  });
+  function seedCategoryRecords(now) {
+    const stamp = now || (/* @__PURE__ */ new Date()).toISOString();
+    const base = { type: "productcategory", parentId: null, active: true, deleted: false, syncState: "synced", notes: "", createdAt: stamp, updatedAt: stamp, system: true };
+    return [
+      { ...base, id: UNCATEGORIZED_ID, key: UNCATEGORIZED_KEY, name: UNCATEGORIZED_NAME, order: 0 },
+      ...SEED_PRODUCT_CATEGORIES.map((c) => ({ ...base, id: `pcat_seed_${c.key}`, key: c.key, name: c.name, order: c.order }))
+    ];
+  }
+  async function ensureProductCategories(storage, now) {
+    const rows = await storage.getAll("productcategory");
+    const byId = new Set(rows.map((r) => r.id));
+    const byKey = new Set(rows.filter((r) => r.key).map((r) => r.key));
+    const missing = seedCategoryRecords(now).filter((rec) => !byId.has(rec.id) && !byKey.has(rec.key));
+    if (missing.length) await storage.bulkPut("productcategory", missing);
+    return { created: missing.length, total: rows.length + missing.length };
+  }
+  var ProductCategoryRepository = class extends BaseRepository {
+    constructor(ctx2) {
+      super(ctx2, "productcategory");
+    }
+    /** كل الفئات مرتبة: الأب أولًا ثم أبناؤه، ثم حسب الترتيب */
+    async ordered(session) {
+      const rows = await this.list(session, { sortKey: "order", sortDir: "asc" });
+      const active = rows.filter((r) => r.active !== false);
+      const byParent = /* @__PURE__ */ new Map();
+      for (const row of active) {
+        const key = row.parentId || "";
+        if (!byParent.has(key)) byParent.set(key, []);
+        byParent.get(key).push(row);
+      }
+      const out = [];
+      const walk = (parentId, depth) => {
+        const children = sortBy(byParent.get(parentId) || [], (r) => r.order * 1e3 + r.name.length, "asc");
+        for (const child of children) {
+          out.push({ ...child, depth });
+          walk(child.id, depth + 1);
+        }
+      };
+      walk("", 0);
+      for (const row of active) if (!out.some((r) => r.id === row.id)) out.push({ ...row, depth: 0 });
+      return out;
+    }
+    /** خيارات جاهزة للقوائم المنسدلة: (مستوى) اسم */
+    async options(session) {
+      const rows = await this.ordered(session);
+      return rows.map((row) => ({ value: row.id, label: `${"— ".repeat(row.depth)}${row.name}` }));
+    }
+    async uncategorized(session) {
+      const rows = await this.list(session);
+      return rows.find((r) => r.id === UNCATEGORIZED_ID || r.key === UNCATEGORIZED_KEY) || null;
+    }
+    /** عدد الأصناف في كل فئة — لعرضه بجانب اسم الفئة */
+    async counts(session) {
+      const items = await this.ctx.repos.get("item").list(session);
+      const map = /* @__PURE__ */ new Map();
+      for (const item of items) {
+        const key = item.categoryId || UNCATEGORIZED_ID;
+        map.set(key, (map.get(key) || 0) + 1);
+      }
+      return map;
+    }
+  };
+
   // ../energy-gym/js/modules/inventory/views.js
   async function renderInventory(ctx2, params, shell2) {
     const session = ctx2.session;
@@ -5709,6 +7218,10 @@ textarea.input { resize: vertical; }
     const branchNames = new Map(branches.map((b) => [b.id, b.name]));
     const items = await itemRepo.list(session, { sortKey: "name", sortDir: "asc" });
     const currency = ctx2.settings?.currency;
+    const catRepo = ctx2.repos.get("productcategory");
+    const categories = await catRepo.ordered(session).catch(() => []);
+    const categoryNames = new Map(categories.map((c) => [c.id, c.name]));
+    const categoryOf = (item) => categoryNames.get(item.categoryId || UNCATEGORIZED_ID) || UNCATEGORIZED_NAME;
     async function openItemForm(item = null) {
       const stockFields = branches.map((b) => field({
         name: `stock_${b.id}`,
@@ -5721,7 +7234,14 @@ textarea.input { resize: vertical; }
       const builder = form({
         fields: [
           field({ name: "name", label: "اسم الصنف", value: item ? item.name : "", required: true }),
-          field({ name: "category", label: "الفئة", type: "select", options: ITEM_CATEGORIES.map((c) => ({ value: c.key, label: c.label })), value: item ? item.category : "supplement" }),
+          field({
+            name: "categoryId",
+            label: "الفئة",
+            type: "select",
+            options: categories.map((c) => ({ value: c.id, label: `${"— ".repeat(c.depth || 0)}${c.name}` })),
+            value: item ? item.categoryId || UNCATEGORIZED_ID : (categories.find((c) => c.id !== UNCATEGORIZED_ID) || { id: UNCATEGORIZED_ID }).id
+          }),
+          field({ name: "category", label: "تصنيف قديم (يُستخدم في التقارير)", type: "select", options: ITEM_CATEGORIES.map((c) => ({ value: c.key, label: c.label })), value: item ? item.category : "supplement" }),
           field({ name: "baseUnit", label: "الوحدة الأساسية", type: "select", options: BASE_UNITS.map((u) => ({ value: u.key, label: u.label })), value: item ? item.baseUnit : "bag" }),
           field({ name: "conversionFactor", label: "كم وحدة أساسية في الكرتونة؟", type: "number", min: 1, step: 1, required: true, value: item ? item.conversionFactor : 12, hint: "مثال: 12 كيس في الكرتونة" }),
           field({ name: "purchasePrice", label: "سعر الشراء (للوحدة الأساسية)", type: "number", min: 0, step: 0.01, value: item ? item.purchasePrice : 0 }),
@@ -5797,7 +7317,7 @@ textarea.input { resize: vertical; }
       const dialog = modal({ title: "بيع جديد", children: [builder.node, stockHint] });
     }
     const itemsColumns = [
-      { key: "name", label: "الصنف", render: (row) => el("div", {}, [el("strong", { text: row.name }), el("div", { class: "muted small", text: `${categoryLabel(row.category)}${row.sku ? ` · ${row.sku}` : ""}` })]) },
+      { key: "name", label: "الصنف", render: (row) => el("div", {}, [el("strong", { text: row.name }), el("div", { class: "muted small", text: `${categoryOf(row)}${row.sku ? ` · ${row.sku}` : ""}` })]) },
       { key: "unit", label: "الوحدة", render: (row) => `${unitLabel(row.baseUnit)} — كرتونة = ${row.conversionFactor}` },
       { key: "purchasePrice", label: "شراء", align: "end", render: (row) => money(row.purchasePrice, currency) },
       { key: "salePrice", label: "بيع", align: "end", render: (row) => money(row.salePrice, currency) },
@@ -5870,6 +7390,73 @@ textarea.input { resize: vertical; }
     ];
     const totalPurchaseValue = round2(items.reduce((acc, item) => acc + totalStock(item) * item.purchasePrice, 0));
     const totalSaleValue = round2(items.reduce((acc, item) => acc + totalStock(item) * item.salePrice, 0));
+    async function openCategoryForm(cat = null) {
+      const options = categories.filter((c) => !cat || c.id !== cat.id).map((c) => ({ value: c.id, label: `${"— ".repeat(c.depth || 0)}${c.name}` }));
+      const builder = form({
+        fields: [
+          field({ name: "name", label: "اسم الفئة", required: true, value: cat ? cat.name : "" }),
+          field({ name: "parentId", label: "الفئة الأب (اختياري)", type: "select", options: [{ value: "", label: "— فئة رئيسية —" }, ...options], value: cat ? cat.parentId || "" : "" }),
+          field({ name: "order", label: "الترتيب", type: "number", step: 1, value: cat ? cat.order : 100 }),
+          field({ name: "notes", label: "ملاحظات", value: cat ? cat.notes : "" }),
+          field({ name: "active", label: "مفعّلة", type: "checkbox", value: cat ? cat.active !== false : true })
+        ],
+        submitLabel: cat ? "حفظ" : "إضافة الفئة",
+        onCancel: () => dialog.close(),
+        onSubmit: async (values) => {
+          if (cat) await catRepo.update(session, cat.id, values);
+          else await catRepo.create(session, values);
+          toast(cat ? "تم تحديث الفئة" : "تمت إضافة الفئة", "success");
+          dialog.close();
+          shell2.refresh();
+        }
+      });
+      const dialog = modal({ title: cat ? `تعديل ${cat.name}` : "فئة جديدة", children: [builder.node] });
+    }
+    function renderCategoriesCard() {
+      const counts2 = /* @__PURE__ */ new Map();
+      for (const item of items) {
+        const key = item.categoryId || UNCATEGORIZED_ID;
+        counts2.set(key, (counts2.get(key) || 0) + 1);
+      }
+      const columns = [
+        { key: "name", label: "الفئة", render: (row) => el("div", {}, [el("strong", { text: `${"— ".repeat(row.depth || 0)}${row.name}` }), row.system ? el("span", { class: "muted small", text: " · افتراضية" }) : null]) },
+        { key: "parent", label: "الفئة الأب", render: (row) => row.parentId ? categoryNames.get(row.parentId) || "—" : "—" },
+        { key: "order", label: "الترتيب", align: "center" },
+        { key: "count", label: "عدد الأصناف", align: "center", render: (row) => String(counts2.get(row.id) || 0) },
+        { key: "active", label: "مفعّلة", render: (row) => badge(row.active !== false ? "نعم" : "لا", row.active !== false ? "success" : "muted") },
+        {
+          key: "actions",
+          label: "",
+          render: (row) => can(session, "inventory.manage") ? el("div", { class: "row-actions" }, [
+            btn({ label: "تعديل", variant: "ghost small", onClick: () => openCategoryForm(row) }),
+            row.id === UNCATEGORIZED_ID ? null : btn({
+              label: "حذف",
+              variant: "danger small",
+              onClick: async () => {
+                const used = counts2.get(row.id) || 0;
+                const ok = await confirmDialog(
+                  used ? `حذف «${row.name}»؟ ${used} صنف سيُنقل إلى «${UNCATEGORIZED_NAME}».` : `حذف الفئة «${row.name}»؟`,
+                  { danger: true, confirmLabel: "حذف" }
+                );
+                if (!ok) return;
+                for (const item of items.filter((i) => i.categoryId === row.id)) {
+                  await itemRepo.update(session, item.id, { categoryId: UNCATEGORIZED_ID });
+                }
+                await catRepo.remove(session, row.id);
+                toast("تم حذف الفئة", "success");
+                shell2.refresh();
+              }
+            })
+          ]) : null
+        }
+      ];
+      return card({
+        title: "فئات المنتجات",
+        subtitle: "تُستخدم في المخزون وفي شاشة الكاشير — الفئة الأب اختيارية",
+        actions: can(session, "inventory.manage") ? [btn({ label: "+ فئة", onClick: () => openCategoryForm(null) })] : [],
+        children: [table({ columns, rows: categories, empty: "لا توجد فئات" })]
+      });
+    }
     function renderStockCountForm() {
       const branchSelect = field({ name: "branchId", label: "الفرع", type: "select", required: true, options: branches.map((b) => ({ value: b.id, label: b.name })), value: branches[0] ? branches[0].id : "" });
       const noteField = field({ name: "note", label: "ملاحظات الجرد", value: "" });
@@ -5939,7 +7526,30 @@ textarea.input { resize: vertical; }
         statCard({ label: "قيمة المخزون بسعر الشراء", value: money(totalPurchaseValue, currency) }),
         statCard({ label: "قيمة المخزون بسعر البيع", value: money(totalSaleValue, currency), hint: `هامش متوقع ${money(round2(totalSaleValue - totalPurchaseValue), currency)}`, tone: "success" })
       ]));
-      content.push(card({ title: "الأصناف", children: items.length ? [table({ columns: itemsColumns, rows: items })] : [emptyState("لا توجد أصناف", can(session, "inventory.manage") ? "إضافة صنف" : "", can(session, "inventory.manage") ? () => openItemForm(null) : null)] }));
+      if (!items.length) {
+        content.push(card({ title: "الأصناف", children: [emptyState("لا توجد أصناف", can(session, "inventory.manage") ? "إضافة صنف" : "", can(session, "inventory.manage") ? () => openItemForm(null) : null)] }));
+      } else {
+        const groups = /* @__PURE__ */ new Map();
+        for (const item of items) {
+          const key = item.categoryId || UNCATEGORIZED_ID;
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(item);
+        }
+        const ordered = categories.filter((c) => groups.has(c.id));
+        for (const [key, list] of groups.entries()) {
+          if (!ordered.some((c) => c.id === key)) ordered.push({ id: key, name: categoryNames.get(key) || UNCATEGORIZED_NAME, depth: 0 });
+        }
+        for (const cat of ordered) {
+          const list = groups.get(cat.id) || [];
+          if (!list.length) continue;
+          content.push(card({
+            title: `${cat.name} (${list.length})`,
+            subtitle: `${money(round2(list.reduce((acc, i) => acc + totalStock(i) * i.salePrice, 0)), currency)} بسعر البيع`,
+            children: [table({ columns: itemsColumns, rows: list })]
+          }));
+        }
+      }
+      content.push(renderCategoriesCard());
       content.push(el("p", { class: "muted small", text: "إضافة/تعديل/حذف الأصناف متاحة للسوبر أدمن فقط. تعديل المخزون مباشرة يتطلب صلاحية «تعديل كمية المخزون»، والجرد يتطلب صلاحية «تشغيل جرد»." }));
     } else if (tab === "sales") {
       content.push(card({ title: "أحدث المبيعات", children: sales.length ? [table({ columns: salesColumns, rows: sales })] : [el("p", { class: "muted small", text: "لا توجد مبيعات مسجلة." })] }));
@@ -5963,15 +7573,16 @@ textarea.input { resize: vertical; }
   }
 
   // ../energy-gym/js/modules/inventory/module.js
-  var module_default5 = {
+  var module_default6 = {
     id: "inventory",
     title: "المخزون",
     icon: "📦",
     order: 50,
-    nav: [{ path: "inventory", label: "المخزون", icon: "📦", permission: "inventory.view" }],
+    nav: [{ path: "inventory", label: "المخزون", icon: "📦", permission: "inventory.view", primary: true }],
     routes: [{ path: "inventory", title: "المخزون", render: renderInventory }],
     register(ctx2) {
       ctx2.repos.register("item", new ItemRepository(ctx2));
+      ctx2.repos.register("productcategory", new ProductCategoryRepository(ctx2));
       ctx2.repos.register("sale", new SaleRepository(ctx2));
       ctx2.repos.register("stockcount", new StockCountRepository(ctx2));
       ctx2.services.inventory = {
@@ -5984,8 +7595,19 @@ textarea.input { resize: vertical; }
         qtyToBase,
         stockOf,
         totalStock,
-        snapshot: (session, branchId) => ctx2.repos.get("item").snapshot(session, branchId)
+        snapshot: (session, branchId) => ctx2.repos.get("item").snapshot(session, branchId),
+        // فئات المنتجات
+        SEED_PRODUCT_CATEGORIES,
+        UNCATEGORIZED_ID,
+        UNCATEGORIZED_NAME,
+        categories: (session) => ctx2.repos.get("productcategory").ordered(session),
+        categoryOptions: (session) => ctx2.repos.get("productcategory").options(session),
+        categoryCounts: (session) => ctx2.repos.get("productcategory").counts(session)
       };
+    },
+    async seed(ctx2) {
+      const result = await ensureProductCategories(ctx2.storage);
+      return { categories: result.total, created: result.created };
     }
   };
 
@@ -6213,7 +7835,7 @@ textarea.input { resize: vertical; }
   ];
 
   // ../energy-gym/js/modules/expenses/module.js
-  var module_default6 = {
+  var module_default7 = {
     id: "expenses",
     title: "المصروفات",
     icon: "🧾",
@@ -6661,12 +8283,12 @@ textarea.input { resize: vertical; }
   }
 
   // ../energy-gym/js/modules/reports/module.js
-  var module_default7 = {
+  var module_default8 = {
     id: "reports",
     title: "التقارير",
     icon: "📊",
     order: 80,
-    nav: [{ path: "reports", label: "التقارير", icon: "📊", permission: "report.view" }],
+    nav: [{ path: "reports", label: "التقارير", icon: "📊", permission: "report.view", primary: true }],
     routes: [{ path: "reports", title: "التقارير", render: renderReports }],
     register(ctx2) {
       ctx2.services.reports = {
@@ -7054,7 +8676,7 @@ textarea.input { resize: vertical; }
   }
 
   // ../energy-gym/js/modules/staff/module.js
-  var module_default8 = {
+  var module_default9 = {
     id: "staff",
     title: "الموظفون والصلاحيات",
     icon: "👥",
@@ -7535,14 +9157,46 @@ textarea.input { resize: vertical; }
         }
         const userField = field({ name: "username", label: "اسم المستخدم", value: session.user.username, required: true, hint: "نفس اسم الدخول إلى التطبيق" });
         const passField = field({ name: "password", label: "كلمة المرور", type: "password", required: true, hint: "نفس كلمة المرور التي تدخل بها إلى التطبيق" });
+        const authMessage = el("div", { class: "form-error", hidden: true });
+        const showAuthError = (message) => {
+          authMessage.hidden = !message;
+          authMessage.textContent = message || "";
+        };
+        const signUpButton = btn({
+          label: "إنشاء حساب سحابي",
+          variant: "default",
+          onClick: async () => {
+            showAuthError("");
+            const result = await cloud.signUp({
+              username: userField.get(),
+              password: passField.get(),
+              roleHint: { key: session.role.key, name: session.role.name }
+            });
+            if (!result.ok) {
+              showAuthError(result.message);
+              toast(result.message, "danger");
+              await renderState();
+              return;
+            }
+            showAuthError("");
+            toast(result.message, "success");
+            await renderAccount();
+            await renderState();
+            await renderMembers();
+            if (shell2 && shell2.updateStatus) shell2.updateStatus();
+          }
+        });
         const signInForm = form({
           fields: [userField, passField],
           submitLabel: "تسجيل الدخول إلى السحابة",
-          note: "أول حساب يدخل إلى سلسلة جديدة يصبح مالكها. أي حساب آخر يحتاج دعوة من المالك من نفس الشاشة.",
+          extraActions: [signUpButton],
+          note: "أول حساب يدخل إلى سلسلة جديدة يصبح مالكها. أي حساب آخر يحتاج دعوة من المالك من نفس الشاشة. أول مرة على هذا الجهاز؟ اضغط «إنشاء حساب سحابي» أولًا.",
           onSubmit: async (values, helpers) => {
+            showAuthError("");
             const result = await cloud.signIn({ username: values.username, password: values.password, roleHint: { key: session.role.key, name: session.role.name } });
             if (!result.ok) {
               helpers.setError(result.message);
+              showAuthError(result.message);
               await renderState();
               return;
             }
@@ -7557,7 +9211,11 @@ textarea.input { resize: vertical; }
           card({
             title: "تسجيل الدخول إلى السحابة",
             subtitle: "الدخول إلى السحابة منفصل عن الدخول إلى التطبيق — التطبيق يعمل محليًا حتى بدون إنترنت",
-            children: [signInForm.node]
+            children: [
+              el("p", { class: "muted small", text: "أول مرة على هذا الجهاز؟ اضغط «إنشاء حساب سحابي» لإنشاء حساب لاسم مستخدم التطبيق. إن كان لك حساب بالفعل فاضغط «تسجيل الدخول إلى السحابة»." }),
+              signInForm.node,
+              authMessage
+            ]
           })
         );
       }
@@ -7793,6 +9451,12 @@ textarea.input { resize: vertical; }
         downloadFile(`energy-gym-customers-${nowISO().slice(0, 10)}.csv`, csv, "text/csv;charset=utf-8");
         toast("تم تصدير CSV — جاهز لـ Excel بالعربية", "success");
       };
+      const doFullCSV = async () => {
+        const csv = await playersService.exportPlayersFullCSV(session);
+        const summary = playersService.playerCsvSummary(csv);
+        downloadFile(`energy-gym-players-${nowISO().slice(0, 10)}.csv`, csv, "text/csv;charset=utf-8");
+        toast(`تم تصدير ${summary.rows} لاعب × ${summary.columns} عمود — رؤوس عربية وUTF-8 مع BOM`, "success");
+      };
       const doMapping = () => {
         downloadFile("customer-field-mapping.json", JSON.stringify(playersService.fieldMappingTemplate(), null, 2), "application/json;charset=utf-8");
         toast("تم تنزيل قالب ربط الحقول", "success");
@@ -7811,7 +9475,8 @@ textarea.input { resize: vertical; }
           subtitle: "JSON مع schemaVersion و updatedAt — و CSV بترميز UTF-8 + BOM",
           children: [el("div", { class: "row-actions" }, [
             btn({ label: "تصدير JSON", variant: "primary", onClick: doJSON }),
-            btn({ label: "تصدير CSV/Excel", onClick: doCSV })
+            btn({ label: "تصدير CSV/Excel", onClick: doCSV }),
+            btn({ label: "تصدير كل بيانات اللاعبين (CSV)", onClick: doFullCSV })
           ])]
         }),
         card({
@@ -7906,7 +9571,7 @@ textarea.input { resize: vertical; }
   }
 
   // ../energy-gym/js/modules/settings/module.js
-  var module_default9 = {
+  var module_default10 = {
     id: "settings",
     title: "الإعدادات",
     icon: "⚙️",
@@ -7922,10 +9587,24 @@ textarea.input { resize: vertical; }
   };
 
   // ../energy-gym/js/app.js
-  var MODULES = [module_default, module_default2, module_default3, module_default4, module_default5, module_default6, module_default7, module_default8, module_default9];
+  var MODULES = [module_default, module_default2, module_default3, module_default4, module_default5, module_default6, module_default7, module_default8, module_default9, module_default10];
   var SESSION_KEY = "energygym.sessionUserId";
   var ctx = null;
   var shell = null;
+  var poller = null;
+  function startPolling() {
+    if (!ctx || !ctx.cloud) return null;
+    if (!poller) {
+      poller = new SyncPoller(ctx, {
+        intervalMs: SYNC_POLL_INTERVAL_MS,
+        onPoll: (result) => {
+          if (result && !result.skipped && shell && typeof shell.updateStatus === "function") shell.updateStatus();
+        }
+      });
+    }
+    poller.start();
+    return poller;
+  }
   function setBootMessage(text) {
     const node = document.getElementById("boot-msg");
     if (node) node.textContent = text;
@@ -7968,9 +9647,11 @@ textarea.input { resize: vertical; }
       }
       if (shell) shell.stop();
       shell = null;
+      if (poller) poller.stop();
       showLogin();
       toast("تم تسجيل الخروج", "default");
     };
+    startPolling();
     shell.start();
     if (ctx.cloud) ctx.cloud.autostart();
   }
