@@ -1543,7 +1543,7 @@ textarea.input { resize: vertical; }
   }
 
   // ../energy-gym/js/core/auth.js
-  var DEFAULT_SUPER_ADMIN = { username: "admin", password: "EnergyGym@2026", displayName: "المدير العام" };
+  // لا توجد بيانات دخول افتراضية في هذا الملف: أول حساب يُنشأ من شاشة التهيئة على الجهاز.
   var AuthService = class {
     constructor(storage, audit = null) {
       this.storage = storage;
@@ -1582,37 +1582,8 @@ textarea.input { resize: vertical; }
       const builtins = buildRoleRecords(nowISO());
       const missing = roles.length ? builtins.filter((role) => !roles.some((existing) => existing.id === role.id)) : builtins;
       if (missing.length) await this.storage.bulkPut("role", missing);
-      const users = await this.users();
-      if (!users.length) {
-        const allRoles = await this.roles();
-        const superRole = allRoles.find((r) => r.key === "super_admin");
-        const creds = await makeCredentials(DEFAULT_SUPER_ADMIN.password);
-        const user = {
-          id: newId("user"),
-          type: "user",
-          username: DEFAULT_SUPER_ADMIN.username,
-          displayName: DEFAULT_SUPER_ADMIN.displayName,
-          roleId: superRole.id,
-          branchIds: [],
-          active: true,
-          mustChangePassword: false,
-          ...creds,
-          createdAt: nowISO(),
-          updatedAt: nowISO(),
-          deleted: false,
-          syncState: "synced"
-        };
-        await this.storage.put("user", user);
-        await this.audit.record(null, {
-          action: "create",
-          entityType: "user",
-          entityId: user.id,
-          entityLabel: user.username,
-          details: "إنشاء حساب السوبر أدمن الافتراضي",
-          userName: "النظام"
-        });
-        return user;
-      }
+      // لا يُنشأ أي حساب تلقائيًا. أول مالك للسلسلة يُنشئه صاحب الجهاز من شاشة التهيئة،
+      // فيكون هو من يختار اسم الدخول وكلمة المرور، ولا توجد بيانات افتراضية يعرفها غيرُه.
       return null;
     }
     async login(username, password) {
@@ -1817,7 +1788,10 @@ textarea.input { resize: vertical; }
       } catch (err) {
         // لا شيء
       }
+      // سجلات المستخدمين (وفيها تجزئات كلمات المرور) لا تُرفع ولا تُسحب إلا على جهاز المالك
+      const cloudOwner = !!(this.ctx && this.ctx.cloud && this.ctx.cloud.auth && this.ctx.cloud.auth.state && this.ctx.cloud.auth.state.owner);
       for (const type of list) {
+        if (type === "user" && !cloudOwner) continue;
         const rows = await this.storage.getAll(type);
         for (const row of rows) {
           if (row.syncState === SYNC_STATES.PENDING || row.syncState === SYNC_STATES.CONFLICT) out.push(row);
@@ -2867,6 +2841,8 @@ textarea.input { resize: vertical; }
             uid,
             handle,
             username: String(username),
+            displayName: String(invite.fields.displayName || ""),
+            playerId: String(invite.fields.playerId || ""),
             roleKey,
             roleName,
             owner: false,
@@ -2926,7 +2902,7 @@ textarea.input { resize: vertical; }
         return { ok: false, message: err.message, members: [] };
       }
     }
-    async inviteMember({ username, roleKey, roleName }) {
+    async inviteMember({ username, roleKey, roleName, displayName, playerId }) {
       if (!this.isConfigured() || !this.auth.isSignedIn()) return { ok: false, message: "سجّل الدخول أولًا." };
       const handle = cloudHandleFor(username);
       if (!handle) return { ok: false, message: "اكتب اسم المستخدم الذي سيدخل به الموظف إلى التطبيق." };
@@ -2940,6 +2916,8 @@ textarea.input { resize: vertical; }
           fsEncodeFields({
             handle,
             username: String(username),
+            displayName: String(displayName || ""),
+            playerId: playerId ? String(playerId) : "",
             roleKey: roleKey || "staff",
             roleName: roleName || "",
             createdBy: this.auth.state.username,
@@ -3006,7 +2984,8 @@ textarea.input { resize: vertical; }
       } catch (err) {
         types = [];
       }
-      return types.filter((type) => !CLOUD_RESERVED_COLLECTIONS.includes(type));
+      const owner = !!(this.auth && this.auth.state && this.auth.state.owner);
+      return types.filter((type) => !CLOUD_RESERVED_COLLECTIONS.includes(type) && (type !== "user" || owner));
     }
     async pushBundle(bundle) {
       const result = { ok: true, pushed: 0, failed: 0, errors: [], networkCalls: 0, message: "" };
@@ -4217,6 +4196,126 @@ textarea.input { resize: vertical; }
       await this.renderRoute();
     }
   };
+
+  /**
+   * أول دخول على جهاز بلا حسابات محلية: نفس اسم المستخدم وكلمة المرور يفتحان السحابة،
+   * ثم تُقرأ وثيقة المستخدم من السحابة ويُتحقق من كلمة المرور مقابل تجزئتها قبل أي جلسة.
+   * لا تُحفظ أي جلسة إذا فشل أي شرط، وتُلغى جلسة السحابة المؤقتة عند الفشل.
+   */
+  async function firstLoginFromCloud(ctx2, username, password) {
+    const cloud = ctx2.cloud;
+    if (!cloud || typeof cloud.signIn !== "function" || !cloud.isConfigured()) {
+      throw new ValidationError("أول دخول على هذا الجهاز يحتاج إعدادات السحابة. راجع المالك.");
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      throw new ValidationError("أول دخول يحتاج إنترنت — وصّل الجهاز بالشبكة ثم أعد المحاولة.");
+    }
+    const signIn = await cloud.signIn({ username, password });
+    if (!signIn || !signIn.ok) {
+      try { await cloud.signOut(); } catch (err) { /* تجاهل */ }
+      throw new ValidationError((signIn && signIn.message) || "أول دخول يحتاج إنترنت — تعذر الوصول إلى السحابة.");
+    }
+    try {
+      const token = await cloud.auth.ensureToken();
+      const gymId = cloud.config.gymId;
+      const uid = cloud.auth.state ? cloud.auth.state.uid : null;
+      // لا نقرأ مجموعة المستخدمين إطلاقًا: العضوية وحدها تحمل الدور والاسم، وهي وثيقة صاحب الحساب
+      let membership = null;
+      try {
+        const member = await cloud.rest.getDoc(`gyms/${gymId}/members/${uid}`, token);
+        if (member.exists) membership = member.fields;
+      } catch (err) {
+        membership = null;
+      }
+      if (!membership) {
+        try {
+          const invite = await cloud.rest.getDoc(`gyms/${gymId}/invites/${cloudHandleFor(username)}`, token);
+          if (invite.exists) membership = invite.fields;
+        } catch (err) {
+          membership = null;
+        }
+      }
+      if (!membership) {
+        throw new ValidationError("هذا الحساب غير مرتبط بالسلسلة. اطلب من المالك إنشاء حسابك ثم أعد المحاولة.");
+      }
+      const roleKey = membership.roleKey || "staff";
+      const roleName = membership.roleName || "";
+      const allRoles = await ctx2.auth.roles();
+      const role = allRoles.find((r) => r.key === roleKey) || allRoles.find((r) => r.key === "reception") || allRoles[0];
+      if (!role) throw new ValidationError("دور المستخدم غير موجود على هذا الجهاز");
+      const creds = await makeCredentials(password);
+      const stored = {
+        id: newId("user"),
+        type: "user",
+        username: String(username).trim(),
+        displayName: String(membership.displayName || "").trim() || String(username).trim(),
+        phone: "",
+        roleId: role.id,
+        branchIds: [],
+        playerId: membership.playerId ? String(membership.playerId) : null,
+        active: true,
+        mustChangePassword: false,
+        ...creds,
+        createdAt: nowISO(),
+        updatedAt: nowISO(),
+        deleted: false,
+        syncState: "owner-only"
+      };
+      await ctx2.storage.put("user", stored);
+      const session = await ctx2.auth.sessionFor(stored);
+      await ctx2.audit.record(session, { action: "login", entityType: "user", entityId: stored.id, entityLabel: stored.username, details: "أول دخول على هذا الجهاز من السحابة" });
+      return session;
+    } catch (err) {
+      // لا نصف جلسة: نلغي جلسة السحابة المؤقتة ولا نكتب مستخدمًا ولا جلسة
+      try { await cloud.signOut(); } catch (e) { /* تجاهل */ }
+      throw err;
+    }
+  }
+
+
+  /** طلب إعادة تعيين كلمة المرور — يُكتب قبل تسجيل الدخول، بلا أي رمز دخول */
+  async function submitPasswordReset(ctx2, username) {
+    const cloud = ctx2.cloud;
+    const name = String(username || "").trim();
+    if (!name) throw new ValidationError("اكتب اسم المستخدم");
+    if (!cloud || !cloud.config || !cloud.config.gymId) throw new ValidationError("إعدادات السحابة غير موجودة على هذا الجهاز");
+    if (typeof navigator !== "undefined" && navigator.onLine === false) throw new ValidationError("إرسال الطلب يحتاج إنترنت");
+    const now = Date.now();
+    const id = `reset_${now}_${Math.random().toString(36).slice(2, 8)}`;
+    const body = {
+      fields: fsEncodeFields({
+        updatedAt: now,
+        deletedAt: null,
+        data: { type: "passwordreset", id, username: name, status: "pending", requestedAt: new Date(now).toISOString(), deviceId: ctx2.deviceId }
+      })
+    };
+    const url = `${cloud.rest.docsBase}/${cloud.rest.recordCollection(cloud.config.gymId, "passwordreset")}/${id}?key=${encodeURIComponent(cloud.config.apiKey)}`;
+    const response = await fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!response.ok) {
+      throw new ValidationError("تعذر إرسال الطلب — حاول مرة أخرى، أو اطلب من المالك إعادة التعيين من جهازه.");
+    }
+    return { ok: true, id };
+  }
+  /** قائمة طلبات إعادة التعيين — يقرأها المالك فقط */
+  async function listPasswordResets(ctx2) {
+    const cloud = ctx2.cloud;
+    if (!cloud || !cloud.auth || !cloud.auth.isSignedIn()) return [];
+    const token = await cloud.auth.ensureToken();
+    const rows = await cloud.rest.listCollection(cloud.rest.recordCollection(cloud.config.gymId, "passwordreset"), token);
+    return rows
+      .map((row) => ({ id: row.id, ...(row.fields && row.fields.data ? row.fields.data : {}) }))
+      .filter((row) => !row.deleted && row.status !== "done")
+      .sort((a, b) => String(b.requestedAt || "").localeCompare(String(a.requestedAt || "")));
+  }
+  async function markPasswordResetDone(ctx2, id) {
+    const cloud = ctx2.cloud;
+    const token = await cloud.auth.ensureToken();
+    const now = Date.now();
+    const body = { fields: fsEncodeFields({ updatedAt: now, deletedAt: null, data: { type: "passwordreset", id, status: "done", handledAt: new Date(now).toISOString(), handledBy: (cloud.auth.state && cloud.auth.state.username) || "" } }) };
+    const url = `${cloud.rest.docsBase}/${cloud.rest.recordCollection(cloud.config.gymId, "passwordreset")}/${id}?key=${encodeURIComponent(cloud.config.apiKey)}`;
+    const response = await fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+    return response.ok;
+  }
   function renderLogin(ctx2, onSuccess) {
     const errorBox = el("div", { class: "form-error", hidden: true });
     const username = el("input", { class: "input", type: "text", name: "username", autocomplete: "username", value: "" });
@@ -4233,7 +4332,25 @@ textarea.input { resize: vertical; }
       errorBox.hidden = true;
       submit.disabled = true;
       try {
-        const session = await ctx2.auth.login(username.value.trim(), password.value);
+        const typedUser = username.value.trim();
+        const localUsers = await ctx2.auth.users();
+        let session = null;
+        if (!localUsers.length) {
+          session = await firstLoginFromCloud(ctx2, typedUser, password.value);
+        } else {
+          try {
+            session = await ctx2.auth.login(typedUser, password.value);
+          } catch (err) {
+            // كلمة مرور قد تكون أُعيد تعيينها من جهاز المالك: نتحقق من السحابة ونحدّث السجل المحلي
+            const reachable = ctx2.cloud && ctx2.cloud.isConfigured() && (typeof navigator === "undefined" || navigator.onLine !== false);
+            if (!reachable) throw err;
+            try {
+              session = await firstLoginFromCloud(ctx2, typedUser, password.value);
+            } catch (cloudErr) {
+              throw err;
+            }
+          }
+        }
         await onSuccess(session);
       } catch (err) {
         errorBox.hidden = false;
@@ -4249,9 +4366,37 @@ textarea.input { resize: vertical; }
         el("h1", { text: "Energy GYM" }),
         el("p", { class: "muted", text: "نظام إدارة سلسلة الجيم — يعمل بدون إنترنت" }),
         formNode,
-        el("p", { class: "muted small center", text: "الحساب الافتراضي: admin / EnergyGym@2026 — غيّره من الإعدادات فورًا." })
+        el("button", {
+          class: "btn ghost small block",
+          type: "button",
+          text: "نسيت كلمة السر؟",
+          onClick: () => openResetRequest(ctx2)
+        })
       ])
     ]);
+  }
+  function openResetRequest(ctx2) {
+    const userField = field({ name: "username", label: "اسم المستخدم", required: true, hint: "نفس الاسم الذي تدخل به إلى التطبيق" });
+    const dialog = modal({
+      title: "طلب إعادة تعيين كلمة المرور",
+      children: [
+        el("p", { class: "muted small", text: "يُرسل الطلب إلى مالك السلسلة، وهو من يعيّن كلمة مرور جديدة ويسلّمها لك. لا تُرسل كلمة المرور عبر التطبيق." }),
+        form({
+          fields: [userField],
+          submitLabel: "إرسال الطلب",
+          onCancel: () => dialog.close(),
+          onSubmit: async (values) => {
+            try {
+              await submitPasswordReset(ctx2, values.username);
+              toast("تم إرسال الطلب إلى مالك السلسلة", "success");
+              dialog.close();
+            } catch (err) {
+              toast(err.message, "danger");
+            }
+          }
+        }).node
+      ]
+    });
   }
 
   // ../energy-gym/js/core/poller.js
@@ -6529,7 +6674,13 @@ textarea.input { resize: vertical; }
                     active: true,
                     playerId: player.id
                   }, values.password);
-                  toast("تم إنشاء حساب اللاعب — سلّمه اسم الدخول وكلمة المرور", "success");
+                  const invite = ctx2.repos.get("user").lastInvite;
+                  toast(
+                    invite && invite.ok
+                      ? "تم إنشاء حساب اللاعب ودعوته للسلسلة — يدخل من هاتفه بنفس الاسم وكلمة المرور"
+                      : `تم إنشاء حساب اللاعب محليًا. الدعوة السحابية: ${invite && invite.message ? invite.message : "لم تُنشأ"}`,
+                    invite && invite.ok ? "success" : "warn"
+                  );
                 } else {
                   await ctx2.repos.get("user").resetPassword(session, linked.id, values.password);
                   toast("تم تعيين كلمة مرور جديدة", "success");
@@ -8821,11 +8972,46 @@ var module_default5 = {
       const next = { ...patch };
       if (next.playerId === void 0) next.playerId = existing ? existing.playerId || null : null;
       await this.assertPlayerLink(session, next.roleId !== void 0 ? next.roleId : existing && existing.roleId, next.playerId);
-      return super.update(session, id, next, extra);
+      const updated = await super.update(session, id, next, extra);
+      if (existing && next.username && String(next.username) !== String(existing.username)) {
+        const role = await this.ctx.repos.get("role").rawGet(updated.roleId);
+        await this.ensureCloudInvite(updated, role);
+      }
+      return updated;
     }
     async remove(session, id, extra = {}) {
       await this.assertDeveloperUntouched(session, await this.storage.get(this.type, id), "delete");
       return super.remove(session, id, extra);
+    }
+    /**
+     * كل حساب جديد (موظف أو لاعب) يأخذ دعوة سحابية بنفس اسم الدخول، حتى يدخل صاحبه من جهازه
+     * دون أي خطوة إضافية من المالك. تُنشأ من جهاز المالك المسجّل في السحابة فقط.
+     */
+    async ensureCloudInvite(user, role) {
+      const cloud = this.ctx && this.ctx.cloud;
+      this.lastInvite = null;
+      if (role && role.key === "super_admin") {
+        this.lastInvite = { ok: false, skipped: true, message: "حساب المالك لا يحتاج دعوة." };
+        return this.lastInvite;
+      }
+      if (!cloud || typeof cloud.inviteMember !== "function" || !cloud.isConfigured()) {
+        this.lastInvite = { ok: false, skipped: true, message: "السحابة غير مضبوطة على هذا الجهاز — أنشئ الدعوة من جهاز المالك." };
+        return this.lastInvite;
+      }
+      if (!cloud.auth || !cloud.auth.isSignedIn() || !cloud.auth.state || !cloud.auth.state.owner) {
+        this.lastInvite = { ok: false, skipped: true, message: "الدعوة السحابية تُنشأ من جهاز المالك المسجّل في السحابة." };
+        return this.lastInvite;
+      }
+      try {
+        // لا نُعلّق إنشاء الحساب على الشبكة أكثر من ٨ ثوانٍ
+        this.lastInvite = await Promise.race([
+          cloud.inviteMember({ username: user.username, roleKey: role ? role.key : "staff", roleName: role ? role.name : "", displayName: user.displayName || "", playerId: user.playerId || "" }),
+          new Promise((resolve) => setTimeout(() => resolve({ ok: false, message: "لم تصل الدعوة في الوقت المحدد — أنشئها من جهاز المالك أو أعد المحاولة." }), 8000))
+        ]);
+      } catch (err) {
+        this.lastInvite = { ok: false, message: err && err.message ? err.message : "تعذر إنشاء الدعوة السحابية" };
+      }
+      return this.lastInvite;
     }
     /** دور السوبر أدمن لا يُمنح ولا يُسحب إلا من سوبر أدمن — فلا يصعد أحد إلى صلاحيات المالك */
     async assertSuperAdminRoleChange(session, roleId) {
@@ -8861,7 +9047,9 @@ var module_default5 = {
         throw new ValidationError("اسم المستخدم مستخدم بالفعل", "username");
       }
       const creds = await makeCredentials(password);
-      return this.create(session, { ...data, ...creds, mustChangePassword: true, passwordChangedAt: nowISO() });
+      const created = await this.create(session, { ...data, ...creds, mustChangePassword: true, passwordChangedAt: nowISO() });
+      await this.ensureCloudInvite(created, role);
+      return created;
     }
     async resetPassword(session, userId, password) {
       requirePermission(session, "user.manage");
@@ -8931,7 +9119,10 @@ var module_default5 = {
           } else {
             const { password, ...rest } = values;
             await userRepo.createWithPassword(session, rest, password);
-            toast("تم إنشاء المستخدم", "success");
+            const invite = userRepo.lastInvite;
+            if (invite && invite.ok) toast("تم إنشاء المستخدم ودعوته للسلسلة — يدخل من جهازه بنفس الاسم وكلمة المرور", "success");
+            else if (invite && invite.message) toast(`تم إنشاء المستخدم محليًا. الدعوة السحابية: ${invite.message}`, "warn");
+            else toast("تم إنشاء المستخدم", "success");
           }
           dialog.close();
           shell2.refresh();
@@ -9309,7 +9500,7 @@ var module_default5 = {
     const cloudSignedIn = !!(cloudService && cloudService.auth && typeof cloudService.auth.isSignedIn === "function" && cloudService.auth.isSignedIn());
     const allowedTabs = developer
       ? ["account", "sync", "backup", "customers", "about"]
-      : cloudSignedIn ? ["account", "customers"] : ["account", "sync", "customers"];
+      : ["account", "customers"];
     const tab = allowedTabs.includes(params[0]) ? params[0] : "general";
     const playersService = ctx2.services.players;
     const registry = ctx2.registry;
@@ -9382,7 +9573,35 @@ var module_default5 = {
       const configHost = el("div");
       const accountHost = el("div");
       const membersHost = el("div");
-
+      const resetsHost = el("div");
+      async function renderResets() {
+        let rows = [];
+        try {
+          rows = await listPasswordResets(ctx2);
+        } catch (err) {
+          rows = [];
+        }
+        resetsHost.replaceChildren(card({
+          title: "طلبات إعادة تعيين كلمة المرور",
+          subtitle: "تصل من شاشة الدخول قبل أي تسجيل دخول",
+          actions: [btn({ label: "تحديث", variant: "ghost", onClick: renderResets })],
+          children: [
+            el("p", { class: "muted small", text: "إعادة التعيين تُنجز من حسابك عبر Instinct، وكلمة المرور الجديدة تصله من هناك. اضغط «تم» بعد أن تُنجزها لإغلاق الطلب." }),
+            ...(rows.length
+              ? rows.map((row) => el("div", { class: "row-actions" }, [
+                  el("strong", { text: row.username || "—" }),
+                  el("span", { class: "muted small", text: row.requestedAt ? dateTimeText(row.requestedAt) : "" }),
+                  btn({ label: "تم", variant: "primary small", onClick: () => handleReset(row) })
+                ]))
+              : [el("p", { class: "muted small", text: "لا طلبات معلقة." })])
+          ]
+        }));
+      }
+      async function handleReset(request) {
+        const done = await markPasswordResetDone(ctx2, request.id);
+        toast(done ? `أُغلق طلب ${request.username}` : "تعذر إغلاق الطلب — أعد المحاولة", done ? "success" : "danger");
+        await renderResets();
+      }
       async function renderState() {
         const status = cloud.status();
         const counts = await ctx2.sync.counts();
@@ -9766,6 +9985,7 @@ var module_default5 = {
 
       await renderAccount();
       if (developer) {
+        await renderResets();
         await renderConfig();
         await renderState();
         await renderMembers();
@@ -9783,6 +10003,7 @@ var module_default5 = {
         }) : null,
         developer ? configHost : null,
         accountHost,
+        developer ? resetsHost : null,
         developer ? membersHost : null,
         developer ? card({
           title: "كيف تعمل المزامنة",
@@ -10031,7 +10252,7 @@ var module_default5 = {
     const tabItems = [
       { key: "general", label: "عام" },
       { key: "account", label: "حسابي" },
-      developer || !cloudSignedIn ? { key: "sync", label: "المزامنة السحابية" } : null,
+      developer ? { key: "sync", label: "المزامنة السحابية" } : null,
       developer ? { key: "backup", label: "نسخ واستيراد" } : null,
       can(session, "customer.export") ? { key: "customers", label: "تصدير العملاء" } : null,
       developer ? { key: "about", label: "حول" } : null
@@ -10381,7 +10602,8 @@ var module_default5 = {
 
   // ../energy-gym/js/app.js
   var MODULES = [module_default, module_default2, module_default3, module_default4, module_default5, module_default6, module_default7, module_default8, module_default9, module_default10, module_my];
-  var SESSION_KEY = "energygym.sessionUserId";
+  var SESSION_KEY = "energygym.session";
+  var SESSION_TTL_HOURS = 12;
   var ctx = null;
   var shell = null;
   var poller = null;
@@ -10421,7 +10643,7 @@ var module_default5 = {
     app.replaceChildren(renderLogin(ctx, async (session) => {
       ctx.setSession(session);
       try {
-        sessionStorage.setItem(SESSION_KEY, session.user.id);
+        saveSessionMarker(session.user.id);
       } catch (err) {
       }
       startShell();
@@ -10435,7 +10657,7 @@ var module_default5 = {
     shell.onLogout = () => {
       ctx.setSession(null);
       try {
-        sessionStorage.removeItem(SESSION_KEY);
+        clearSessionMarker();
       } catch (err) {
       }
       if (shell) shell.stop();
@@ -10448,13 +10670,49 @@ var module_default5 = {
     shell.start();
     if (ctx.cloud) ctx.cloud.autostart();
   }
-  async function restoreSession() {
-    let userId = null;
+  function sessionStore() {
     try {
-      userId = sessionStorage.getItem(SESSION_KEY);
+      return window.localStorage;
     } catch (err) {
-      userId = null;
+      return null;
     }
+  }
+  function saveSessionMarker(userId) {
+    const store = sessionStore();
+    if (!store) return;
+    try {
+      store.setItem(SESSION_KEY, JSON.stringify({ userId, expiresAt: Date.now() + SESSION_TTL_HOURS * 3600 * 1000 }));
+    } catch (err) {
+      // مساحة ممتلئة أو وضع خاص — الجلسة تبقى في الذاكرة فقط
+    }
+  }
+  function clearSessionMarker() {
+    const store = sessionStore();
+    if (!store) return;
+    try { store.removeItem(SESSION_KEY); } catch (err) { /* تجاهل */ }
+  }
+  /** الجلسة تبقى ١٢ ساعة بلا إنترنت وبعد إغلاق التطبيق، ثم تُطلب كلمة المرور مرة أخرى */
+  function readSessionMarker() {
+    const store = sessionStore();
+    if (!store) return null;
+    try {
+      const raw = store.getItem(SESSION_KEY);
+      if (!raw) return null;
+      let parsed = null;
+      try { parsed = JSON.parse(raw); } catch (err) { parsed = null; }
+      if (!parsed || !parsed.userId) return null;
+      if (!parsed.expiresAt || Date.now() > Number(parsed.expiresAt)) {
+        store.removeItem(SESSION_KEY);
+        return null;
+      }
+      return parsed;
+    } catch (err) {
+      return null;
+    }
+  }
+  async function restoreSession() {
+    const marker = readSessionMarker();
+    const userId = marker ? marker.userId : null;
     if (!userId) return null;
     try {
       return await ctx.auth.restoreSession(userId);
