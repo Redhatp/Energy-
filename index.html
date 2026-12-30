@@ -391,7 +391,7 @@ textarea.input { resize: vertical; }
   .grid.cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 860px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: 1fr; min-height: 100dvh; }
   .sidebar {
     position: fixed;
     inset-block: 0;
@@ -560,7 +560,7 @@ textarea.input { resize: vertical; }
   .nav-link { min-height: 48px; }
 
   /* الشريط الجانبي يستبدله شريط سفلي */
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: 1fr; min-height: 100dvh; }
   .sidebar { display: none; }
   .menu-btn { display: none; }
 
@@ -569,6 +569,9 @@ textarea.input { resize: vertical; }
     position: fixed;
     inset-inline: 0;
     bottom: 0;
+    transform: none;
+    filter: none;
+    will-change: auto;
     z-index: 70;
     gap: 2px;
     padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
@@ -4001,7 +4004,10 @@ textarea.input { resize: vertical; }
       clear(this.root);
       this.root.appendChild(el("div", { class: "layout" }, [sidebar, el("div", { class: "content" }, [topbar, this.main])]));
       this.bottomNav = this.renderBottomNav(navItems);
-      this.root.appendChild(this.bottomNav);
+      // الشريط السفلي يُلحق بـ body مباشرة: أي حاوية داخل التطبيق قد تصبح «كتلة احتواء»
+      // لأي عنصر ثابت (بسبب transform أو filter أو will-change) فيتحرك الشريط مع المحتوى.
+      if (this.bottomNav && this.bottomNav.parentElement) this.bottomNav.parentElement.removeChild(this.bottomNav);
+      document.body.appendChild(this.bottomNav);
       this.updateStatus();
     }
     async updateStatus() {
