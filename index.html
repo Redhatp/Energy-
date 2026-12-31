@@ -272,6 +272,10 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .empty.small { padding: 16px; font-size: 0.85rem; }
 
 .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.75rem; border: 1px solid var(--line); background: #1b2740; }
+.chip-select { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
+.chip-select .chip { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 999px; border: 1px solid var(--line); background: #16223a; color: var(--text, #e8eefb); font-size: 0.95rem; cursor: pointer; user-select: none; }
+.chip-select .chip.chip-on { border-color: #3b82f6; background: rgba(59, 130, 246, 0.22); }
+.chip-select .chip input { width: 18px; height: 18px; accent-color: #3b82f6; margin: 0; }
 .badge.tone-success { background: #12351f; border-color: #1f6f43; color: #a7f3c6; }
 .badge.tone-warn { background: #3a2a08; border-color: #7c5a12; color: #fde68a; }
 .badge.tone-danger { background: #3b1111; border-color: #7f1d1d; color: #fecaca; }
@@ -3771,9 +3775,21 @@ textarea.input { resize: vertical; }
       input = el("select", { name, disabled, class: "input" }, optionNodes(options));
       input.value = value === null || value === void 0 ? "" : String(value);
     } else if (type === "multiselect") {
-      input = el("select", { name, multiple: "multiple", class: "input", size: Math.min(6, Math.max(3, options.length)) }, optionNodes(options));
-      const selected = new Set(Array.isArray(value) ? value : []);
-      for (const opt of Array.from(input.options)) opt.selected = selected.has(opt.value);
+      // اختيار متعدد بشرائح مرئية كلها: لا حاجة إلى Ctrl/Shift، ولمسة واحدة تكفي على الهاتف
+      const selected = new Set((Array.isArray(value) ? value : []).map((v) => String(v)));
+      input = el("div", { class: "chip-select", role: "group", dataset: { name } }, (options || []).map((opt) => {
+        const optValue = typeof opt === "string" ? opt : opt.value;
+        const optLabel = typeof opt === "string" ? opt : opt.label;
+        const box = el("input", { type: "checkbox", value: String(optValue), class: "chip-box" });
+        box.checked = selected.has(String(optValue));
+        return el("label", { class: `chip${box.checked ? " chip-on" : ""}` }, [box, el("span", { text: optLabel })]);
+      }));
+      input.addEventListener("change", () => {
+        for (const chip of Array.from(input.querySelectorAll(".chip"))) {
+          const box = chip.querySelector("input");
+          chip.classList.toggle("chip-on", !!(box && box.checked));
+        }
+      });
     } else if (type === "textarea") {
       input = el("textarea", { name, class: "input", rows, placeholder, disabled });
       input.value = value === null || value === void 0 ? "" : String(value);
@@ -3795,7 +3811,8 @@ textarea.input { resize: vertical; }
       input.value = value === null || value === void 0 ? "" : String(value);
     }
     if (onChange) input.addEventListener("change", () => onChange(getValue(input, type)));
-    const wrapper = el("label", { class: `field ${type === "checkbox" ? "field-check" : ""}` }, [
+    const wrapperTag = type === "multiselect" ? "div" : "label";
+    const wrapper = el(wrapperTag, { class: `field ${type === "checkbox" ? "field-check" : ""}` }, [
       label ? el("span", { class: "field-label" }, [label, required ? el("span", { class: "req", text: " *" }) : null]) : null,
       input,
       hint ? el("span", { class: "field-hint", text: hint }) : null
@@ -3814,15 +3831,19 @@ textarea.input { resize: vertical; }
   }
   function getValue(input, type) {
     if (type === "checkbox") return input.checked;
-    if (type === "multiselect") return Array.from(input.selectedOptions).map((o) => o.value);
+    if (type === "multiselect") return Array.from(input.querySelectorAll("input[type=checkbox]")).filter((b) => b.checked).map((b) => b.value);
     if (type === "number") return input.value === "" ? "" : Number(input.value);
     return input.value;
   }
   function setValue(input, type, value) {
     if (type === "checkbox") input.checked = !!value;
     else if (type === "multiselect") {
-      const set = new Set(Array.isArray(value) ? value : []);
-      for (const opt of Array.from(input.options)) opt.selected = set.has(opt.value);
+      const set = new Set((Array.isArray(value) ? value : []).map((v) => String(v)));
+      for (const box of Array.from(input.querySelectorAll("input[type=checkbox]"))) {
+        box.checked = set.has(box.value);
+        const chip = box.closest(".chip");
+        if (chip) chip.classList.toggle("chip-on", box.checked);
+      }
     } else input.value = value === null || value === void 0 ? "" : String(value);
   }
   function form({ fields, onSubmit, submitLabel = "حفظ", cancelLabel = "إلغاء", onCancel = null, extraActions = [], note = "" }) {
