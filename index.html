@@ -1787,10 +1787,9 @@ textarea.input { resize: vertical; }
       } catch (err) {
         // لا شيء
       }
-      // سجلات المستخدمين (وفيها تجزئات كلمات المرور) لا تُرفع ولا تُسحب إلا على جهاز المالك
-      const cloudOwner = !!(this.ctx && this.ctx.cloud && this.ctx.cloud.auth && this.ctx.cloud.auth.state && this.ctx.cloud.auth.state.owner);
+      // سجلات المستخدمين تُرفع من أي جهاز مسجّل دخوله إلى السلسلة؛ قواعد Firestore وحدها
+      // هي التي ترفض كتابة غير المالك، فيبقى السجل معلّقًا ويعيد المحاولة في كل مزامنة.
       for (const type of list) {
-        if (type === "user" && !cloudOwner) continue;
         const rows = await this.storage.getAll(type);
         for (const row of rows) {
           if (row.syncState === SYNC_STATES.PENDING || row.syncState === SYNC_STATES.CONFLICT) out.push(row);
@@ -2421,6 +2420,25 @@ textarea.input { resize: vertical; }
     return stats;
   }
 
+  /**
+   * مزامنة فورية صامتة بعد حفظ ما يتوقّع الناس رؤيته فورًا (مستخدم، لاعب، دفعة).
+   * لا تحجب الحفظ ولا تعرض أي رسالة، وإذا كانت مزامنة جارية تُعيد المحاولة بعد لحظة.
+   */
+  function kickCloudSync(ctx2, reason = "save") {
+    const cloud = ctx2 && ctx2.cloud;
+    if (!cloud || typeof cloud.syncNow !== "function") return;
+    if (typeof cloud.isConfigured === "function" && !cloud.isConfigured()) return;
+    if (!cloud.auth || typeof cloud.auth.isSignedIn !== "function" || !cloud.auth.isSignedIn()) return;
+    const attempt = (n) => {
+      Promise.resolve(cloud.syncNow({ reason, silent: true })).then((res) => {
+        if (res && res.skipped && /جارية/.test(String(res.message || "")) && n < 3) {
+          setTimeout(() => attempt(n + 1), 900);
+        }
+      }).catch(() => {
+      });
+    };
+    setTimeout(() => attempt(0), 0);
+  }
   async function cloudLogConflict(storage, local, remote, winner) {
     const now = nowISO();
     const record = {
@@ -2987,7 +3005,7 @@ textarea.input { resize: vertical; }
       return types.filter((type) => !CLOUD_RESERVED_COLLECTIONS.includes(type) && (type !== "user" || owner));
     }
     async pushBundle(bundle) {
-      const result = { ok: true, pushed: 0, failed: 0, errors: [], networkCalls: 0, message: "" };
+      const result = { ok: true, pushed: 0, failed: 0, skipped: 0, pushedIds: [], errors: [], networkCalls: 0, message: "" };
       const records = (bundle && bundle.records) || [];
       if (!records.length) {
         result.message = "لا يوجد شيء لرفعه";
@@ -3009,12 +3027,19 @@ textarea.input { resize: vertical; }
             token
           );
           result.pushed += 1;
+          result.pushedIds.push(`${record.type}/${record.id}`);
           result.networkCalls += 1;
         } catch (err) {
-          result.failed += 1;
           result.networkCalls += 1;
+          const denied = err.status === 401 || err.status === 403;
+          // رفض القواعد لسجل مستخدم من جهاز غير مالك لا يوقف رفع بقية السجلات
+          if (record.type === "user" && denied) {
+            result.skipped = (result.skipped || 0) + 1;
+            continue;
+          }
+          result.failed += 1;
           result.errors.push(`${record.type}/${record.id}: ${err.message}`);
-          if (err.status === 401 || err.status === 403) {
+          if (denied) {
             result.ok = false;
             result.message = err.message;
             break;
@@ -3088,7 +3113,11 @@ textarea.input { resize: vertical; }
         const bundle = await this.ctx.sync.buildBundle();
         const pushed = await this.pushBundle(bundle);
         if (!pushed.ok) throw new CloudError(pushed.message || "فشل رفع البيانات إلى السحابة", "push_failed");
-        if (bundle.records.length) await this.ctx.sync.markSynced(bundle.records);
+        if (bundle.records.length) {
+          const landed = new Set(pushed.pushedIds || []);
+          const syncedRecords = landed.size ? bundle.records.filter((row) => landed.has(`${row.type}/${row.id}`)) : [];
+          if (syncedRecords.length) await this.ctx.sync.markSynced(syncedRecords);
+        }
         this.lastSyncAt = nowISO();
         await this.storage.setMeta(CLOUD_KEYS.lastSync, this.lastSyncAt);
         await this.storage.setMeta(CLOUD_KEYS.cursor, startedAt);
@@ -3265,6 +3294,10 @@ textarea.input { resize: vertical; }
           session,
           module: this.entity.module
         });
+      }
+      // المستخدمون واللاعبون والدفعات: مزامنة فورية بعد الحفظ بدل انتظار الدورة التالية
+      if (this.type === "user" || this.type === "player" || this.type === "payment") {
+        try { kickCloudSync(this.ctx, `save:${this.type}`); } catch (err) { /* لا تحجب الحفظ */ }
       }
       return clone(row);
     }
@@ -4255,8 +4288,37 @@ textarea.input { resize: vertical; }
       const role = allRoles.find((r) => r.key === roleKey) || allRoles.find((r) => r.key === "reception") || allRoles[0];
       if (!role) throw new ValidationError("دور المستخدم غير موجود على هذا الجهاز");
       const creds = await makeCredentials(password);
+      // لا نولّد حسابًا جديدًا لنفس الاسم: نتبنّى سجل المستخدم الموجود (محليًا أو في السحابة)
+      // حتى لا يتكرر حساب المالك على كل جهاز يدخل منه.
+      const handleKey = String(username).trim().toLowerCase();
+      let existingId = "";
+      let existingCreatedAt = "";
+      try {
+        const localUsers = await ctx2.storage.getAll("user");
+        const localHit = (localUsers || []).find((row) => row && !row.deleted && String(row.username || "").trim().toLowerCase() === handleKey);
+        if (localHit) {
+          existingId = localHit.id;
+          existingCreatedAt = localHit.createdAt || "";
+        }
+      } catch (err) {
+      }
+      if (!existingId) {
+        try {
+          const cloudUsers = await cloud.rest.runQuery("user", gymId, { limit: 300 }, token);
+          const cloudHit = (cloudUsers || []).find((row) => {
+            const data = row && row.fields && row.fields.data ? row.fields.data : {};
+            return !data.deleted && String(data.username || "").trim().toLowerCase() === handleKey;
+          });
+          if (cloudHit) {
+            const data = cloudHit.fields.data || {};
+            existingId = data.id || cloudHit.id;
+            existingCreatedAt = data.createdAt || "";
+          }
+        } catch (err) {
+        }
+      }
       const stored = {
-        id: newId("user"),
+        id: existingId || newId("user"),
         type: "user",
         username: String(username).trim(),
         displayName: String(membership.displayName || "").trim() || String(username).trim(),
@@ -4267,7 +4329,7 @@ textarea.input { resize: vertical; }
         active: true,
         mustChangePassword: false,
         ...creds,
-        createdAt: nowISO(),
+        createdAt: existingCreatedAt || nowISO(),
         updatedAt: nowISO(),
         deleted: false,
         syncState: "owner-only"

@@ -1,5 +1,5 @@
 // sw.js — عامل الخدمة: تخزين مسبق لكل الملفات + تنظيف الكاش القديم + عمل كامل دون إنترنت
-const CACHE_VERSION = "energy-gym-v1.3.0-6";
+const CACHE_VERSION = "energy-gym-v1.4.0-7";
 const CACHE_PREFIX = "energy-gym-";
 const PRECACHE_URLS = [
   "./index.html",
