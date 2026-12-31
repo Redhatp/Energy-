@@ -1299,7 +1299,8 @@ textarea.input { resize: vertical; }
         { key: "player.delete", label: "حذف لاعب" },
         { key: "payment.add", label: "تسجيل دفعة" },
         { key: "payment.delete", label: "حذف دفعة" },
-        { key: "attendance.log", label: "تسجيل حضور جلسة" }
+        { key: "attendance.log", label: "تسجيل حضور جلسة" },
+        { key: "player.debt", label: "تعديل مديونية اللاعب (تسوية مسجلة في سجل التغييرات)" }
       ]
     },
     {
@@ -1343,7 +1344,8 @@ textarea.input { resize: vertical; }
         { key: "audit.view", label: "عرض سجل التغييرات" },
         { key: "settings.manage", label: "إعدادات النظام" },
         { key: "sync.export", label: "تصدير حزمة المزامنة" },
-        { key: "sync.import", label: "استيراد واستبدال/دمج البيانات" }
+        { key: "sync.import", label: "استيراد واستبدال/دمج البيانات" },
+        { key: "sync.manual", label: "المزامنة اليدوية: تصدير/استيراد ملف JSON للتبادل مع جهاز المالك" }
       ]
     },
     {
@@ -1383,7 +1385,7 @@ textarea.input { resize: vertical; }
     {
       key: "branch_manager",
       name: "مدير فرع",
-      description: "إدارة تشغيل الفرع: لاعبون، دفعات، حضور، جرد، مصروفات وتقارير.",
+      description: "إدارة تشغيل الفرع: لاعبون، دفعات، حضور، جرد، ومتابعة مديونيات اللاعبين — بدون مصروفات أو حسابات أو تقارير مالية.",
       system: true,
       permissions: grant([
         "branch.view",
@@ -1393,18 +1395,14 @@ textarea.input { resize: vertical; }
         "player.create",
         "player.edit",
         "player.delete",
+        "player.debt",
         "payment.add",
         "payment.delete",
         "attendance.log",
         "inventory.view",
         "inventory.sell",
         "stock.count",
-        "expense.view",
-        "expense.create",
-        "expense.edit",
-        "report.view",
-        "report.export",
-        "customer.export",
+        "sync.manual",
         "user.view",
         "audit.view"
       ])
@@ -1504,9 +1502,21 @@ textarea.input { resize: vertical; }
   function can(session, permission) {
     if (!session || !session.user || !session.role) return false;
     if (session.user.active === false || session.user.deleted) return false;
-    const perms = session.role.permissions || {};
     if (session.role.key === "super_admin") return true;
-    return perms[permission] === true;
+    return effectivePermissions(session.role)[permission] === true;
+  }
+  /**
+   * صلاحيات الدور الفعلية. الأدوار المدمجة (system) تُقرأ دائمًا من تعريفها في الكود،
+   * لا من النسخة المحفوظة في قاعدة البيانات، حتى لا تبقى صلاحية سُحبت من الدور فعّالة
+   * على الأجهزة التي فيها سجل دور قديم.
+   */
+  function effectivePermissions(role) {
+    if (!role) return {};
+    if (role.system) {
+      const builtin = BUILTIN_ROLES.find((r) => r.key === role.key);
+      if (builtin) return builtin.permissions;
+    }
+    return role.permissions || {};
   }
   function isSuperAdmin(session) {
     return !!(session && session.role && session.role.key === "super_admin");
@@ -1585,6 +1595,17 @@ textarea.input { resize: vertical; }
       const builtins = buildRoleRecords(nowISO());
       const missing = roles.length ? builtins.filter((role) => !roles.some((existing) => existing.id === role.id)) : builtins;
       if (missing.length) await this.storage.bulkPut("role", missing);
+      // الأدوار المدمجة تُحدَّث إلى تعريفها الحالي: سحب صلاحية من دور مدمج يجب أن يصل
+      // إلى الأجهزة التي فيها سجل الدور القديم، لا أن يبقى محفوظًا كما كان.
+      const stale = roles.map((existing) => {
+        const builtin = builtins.find((role) => role.id === existing.id);
+        if (!builtin) return null;
+        const samePerms = JSON.stringify(existing.permissions || {}) === JSON.stringify(builtin.permissions);
+        const sameText = existing.name === builtin.name && existing.description === builtin.description;
+        if (samePerms && sameText) return null;
+        return { ...existing, name: builtin.name, description: builtin.description, permissions: { ...builtin.permissions }, updatedAt: nowISO(), syncState: "pending" };
+      }).filter(Boolean);
+      if (stale.length) await this.storage.bulkPut("role", stale);
       // لا يُنشأ أي حساب تلقائيًا. أول مالك للسلسلة يُنشئه صاحب الجهاز من شاشة التهيئة،
       // فيكون هو من يختار اسم الدخول وكلمة المرور، ولا توجد بيانات افتراضية يعرفها غيرُه.
       return null;
@@ -4234,6 +4255,19 @@ textarea.input { resize: vertical; }
       if (titleNode) titleNode.textContent = route.title || module.title || "";
       document.title = `${route.title || module.title || ""} — Energy GYM`;
       clear(this.main);
+      // حراسة المسار: مسار مرتبط بعنصر تنقل له صلاحية لا يُفتح إلا بها،
+      // حتى لو كُتب في شريط العنوان مباشرة، وحتى لو نسي أحد الشاشات فحص الصلاحية داخلها.
+      const navEntry = (module.nav || []).find((item) => item.path === route.path);
+      const requiredPermission = route.permission || (navEntry ? navEntry.permission : null);
+      if (requiredPermission && !can(this.ctx.session, requiredPermission)) {
+        this.main.classList.remove("loading");
+        this.main.appendChild(el("div", { class: "card" }, [
+          el("h2", { text: "لا تملك صلاحية هذه الشاشة" }),
+          el("p", { class: "muted", text: "دور حسابك لا يسمح بفتح هذه الشاشة. راجع مالك السلسلة إذا كنت تحتاجها في عملك." })
+        ]));
+        window.scrollTo({ top: 0 });
+        return;
+      }
       this.main.classList.add("loading");
       try {
         const output = await route.render(this.ctx, params, this);
@@ -4244,10 +4278,11 @@ textarea.input { resize: vertical; }
       } catch (err) {
         clear(this.main);
         this.main.classList.remove("loading");
+        const denied = err instanceof PermissionError;
         this.main.appendChild(el("div", { class: "card error-card" }, [
-          el("h2", { text: "تعذر فتح الشاشة" }),
-          el("p", { text: err && err.message ? err.message : String(err) }),
-          el("pre", { class: "muted small", text: err && err.stack ? err.stack.split("\n").slice(0, 4).join("\n") : "" })
+          el("h2", { text: denied ? "لا تملك صلاحية هذه الشاشة" : "تعذر فتح الشاشة" }),
+          el("p", { text: denied ? "دور حسابك لا يسمح بفتح هذه الشاشة أو بقراءة بياناتها." : (err && err.message ? err.message : String(err)) }),
+          denied ? null : el("pre", { class: "muted small", text: err && err.stack ? err.stack.split("\n").slice(0, 4).join("\n") : "" })
         ]));
         if (typeof console !== "undefined") console.error(err);
       }
@@ -6024,7 +6059,9 @@ textarea.input { resize: vertical; }
     );
     const agreed = round2(toNumber(player.agreedPrice, 0));
     const paid = round2(mine.reduce((acc, p) => acc + toNumber(p.amount, 0), 0));
-    const outstanding = round2(Math.max(0, agreed - paid));
+    // تسويات المديونية اليدوية: موجب يزيد المستحق على اللاعب، سالب يخفّضه
+    const adjustments = round2((Array.isArray(player.debtAdjustments) ? player.debtAdjustments : []).reduce((acc, adj) => acc + toNumber(adj.amount, 0), 0));
+    const outstanding = round2(Math.max(0, agreed + adjustments - paid));
     const instalments = (player.instalments || []).map((i) => ({
       ...i,
       amount: round2(toNumber(i.amount, 0))
@@ -6035,6 +6072,7 @@ textarea.input { resize: vertical; }
       agreed,
       paid,
       outstanding,
+      adjustments,
       instalments,
       instalmentsTotal,
       instalmentsPaid,
@@ -6398,6 +6436,54 @@ textarea.input { resize: vertical; }
       get: () => rows.map((r) => r.read())
     };
   }
+  function openDebtAdjust(ctx2, shell2, player, financials) {
+    const session = ctx2.session;
+    const currency = ctx2.settings ? ctx2.settings.currency : "";
+    const current = financials || { agreed: 0, paid: 0, outstanding: 0, adjustments: 0 };
+    const amountField = field({
+      name: "amount",
+      label: "قيمة التسوية",
+      type: "number",
+      step: 0.01,
+      required: true,
+      hint: "موجب يزيد المديونية، سالب يخفّضها. تُحفظ كتسوية مستقلة ولا تُحسب كدفعة ولا تغيّر إيراد اليوم."
+    });
+    const noteField = field({ name: "note", label: "سبب التسوية", required: true, hint: "يظهر في سجل التغييرات باسمك" });
+    const errorBox = el("div", { class: "form-error", hidden: true });
+    const dialog = modal({
+      title: `مديونية ${player.name}`,
+      children: [
+        el("div", { class: "grid cols-3" }, [
+          kv("المتفق", money(current.agreed, currency)),
+          kv("المدفوع", money(current.paid, currency)),
+          kv("المديونية الحالية", money(current.outstanding, currency))
+        ]),
+        amountField.node,
+        noteField.node,
+        errorBox
+      ],
+      actions: [
+        btn({
+          label: "حفظ التسوية",
+          variant: "primary",
+          onClick: async () => {
+            errorBox.hidden = true;
+            try {
+              await ctx2.services.players.adjustDebt(session, player.id, { amount: amountField.get(), note: noteField.get() });
+              toast("تم تعديل المديونية وتسجيلها في سجل التغييرات", "success");
+              dialog.close();
+              if (shell2 && shell2.refresh) shell2.refresh();
+            } catch (err) {
+              errorBox.hidden = false;
+              errorBox.textContent = err && err.message ? err.message : "تعذر تعديل المديونية";
+            }
+          }
+        }),
+        btn({ label: "إلغاء", variant: "ghost", onClick: () => dialog.close() })
+      ]
+    });
+    return dialog;
+  }
   async function openPlayerForm(ctx2, shell2, player = null) {
     const session = ctx2.session;
     const branches = await ctx2.repos.get("branch").list(session, { sortKey: "name", sortDir: "asc" });
@@ -6522,6 +6608,7 @@ textarea.input { resize: vertical; }
           render: (row) => el("div", { class: "row-actions" }, [
             btn({ label: "الملف", variant: "ghost small", onClick: () => shell2.navigate(`player/${row.player.id}`) }),
             can(session, "player.edit") ? btn({ label: "تعديل", variant: "ghost small", onClick: () => openPlayerForm(ctx2, shell2, row.player) }) : null,
+            can(session, "player.debt") ? btn({ label: "المديونية", variant: "ghost small", onClick: () => openDebtAdjust(ctx2, shell2, row.player, row.financials) }) : null,
             can(session, "attendance.log") ? btn({
               label: "حضور",
               variant: "ghost small",
@@ -6699,7 +6786,8 @@ textarea.input { resize: vertical; }
           }
         }
       }) : null,
-      can(session, "payment.add") ? btn({ label: "دفعة جديدة", variant: "primary", onClick: openPaymentForm }) : null
+      can(session, "payment.add") ? btn({ label: "دفعة جديدة", variant: "primary", onClick: openPaymentForm }) : null,
+      can(session, "player.debt") ? btn({ label: "تعديل المديونية", variant: "ghost", onClick: () => openDebtAdjust(ctx2, shell2, player, financials) }) : null
     ].filter(Boolean);
     async function openWorkoutForm() {
       const titleField = field({ name: "title", label: "عنوان التمرين", value: player.workout ? player.workout.title || "" : "", placeholder: "مثال: يوم دفع — صدر وكتف" });
@@ -7419,6 +7507,32 @@ var module_default5 = {
         status: playerStatus,
         balance: sessionBalance,
         statusTone,
+        /**
+         * تسوية مديونية يدوية: تُحفظ كقيد مستقل داخل ملف اللاعب (debtAdjustments)
+         * ولا تُخلط بالمدفوعات، حتى لا تتغير إيرادات اليوم ولا تقارير التحصيل.
+         * تطلب صلاحية player.debt وتُسجَّل في سجل التغييرات باسم من قام بها.
+         */
+        adjustDebt: async (session, playerId, { amount, note } = {}) => {
+          requirePermission(session, "player.debt");
+          const value = round2(toNumber(amount, 0));
+          if (!value) throw new ValidationError("قيمة التسوية لا يمكن أن تكون صفرًا", "amount");
+          const reason = String(note || "").trim();
+          if (!reason) throw new ValidationError("سبب التسوية مطلوب ليُسجَّل في سجل التغييرات", "note");
+          const repo = ctx2.repos.get("player");
+          const player = await repo.rawGet(playerId);
+          if (!player) throw new ValidationError("اللاعب غير موجود");
+          const list = Array.isArray(player.debtAdjustments) ? player.debtAdjustments.slice() : [];
+          list.push({
+            id: newId("adj"),
+            amount: value,
+            note: reason,
+            at: nowISO(),
+            by: session && session.user ? session.user.username : ""
+          });
+          return repo.update(session, playerId, { debtAdjustments: list }, {
+            details: `تسوية مديونية بمبلغ ${value} — ${reason}`
+          });
+        },
         summaries: (session, filter) => ctx2.repos.get("player").withSummaries(session, filter),
         exportCustomersJSON: async (session) => {
           const records = await loadForExport(ctx2, session);
@@ -9465,6 +9579,34 @@ var module_default5 = {
       data
     };
   }
+  var MANUAL_SYNC_TYPES = ["branch", "system", "plan", "player", "attendance", "payment", "workout", "item", "sale", "stockcount", "productcategory", "expensecategory", "expense"];
+  /**
+   * حزمة مزامنة يدوية: نفس شكل النسخة الاحتياطية (schemaVersion + data) حتى يستوردها
+   * الطرف الآخر بأداة الاستيراد نفسها. لا تحتوي user/role أبدًا، فلا تنتقل الحسابات
+   * ولا كلمات المرور بين الأجهزة، والمصروفات تُضمّن فقط لمن يراها.
+   */
+  async function exportManualSyncBundle(ctx2, session) {
+    const includeExpenses = can(session, "expense.view");
+    const types = MANUAL_SYNC_TYPES.filter((type) => includeExpenses || type !== "expense");
+    const data = {};
+    const counts = {};
+    for (const type of types) {
+      const rows = (await ctx2.storage.getAll(type)) || [];
+      data[type] = rows;
+      counts[type] = rows.length;
+    }
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      kind: "energy-gym-manual-sync",
+      app: "Energy GYM",
+      appVersion: "1.0.0",
+      deviceId: ctx2.deviceId,
+      exportedAt: nowISO(),
+      updatedAt: nowISO(),
+      counts,
+      data
+    };
+  }
   function validateBundle(bundle) {
     if (!bundle || typeof bundle !== "object") throw new Error("الملف غير صالح: ليس JSON لكائن");
     if (!("schemaVersion" in bundle)) throw new Error("الملف لا يحتوي على schemaVersion");
@@ -9606,9 +9748,11 @@ var module_default5 = {
     const developer = isDeveloperSurface(ctx2);
     const cloudService = ctx2.cloud;
     const cloudSignedIn = !!(cloudService && cloudService.auth && typeof cloudService.auth.isSignedIn === "function" && cloudService.auth.isSignedIn());
-    const allowedTabs = developer
-      ? ["account", "sync", "backup", "customers", "about"]
-      : ["account", "customers"];
+    const canManualSync = can(session, "sync.manual");
+    const allowedTabs = [
+      ...(developer ? ["account", "sync", "backup", "customers", "about"] : ["account", "customers"]),
+      ...(canManualSync ? ["manual"] : [])
+    ];
     const tab = allowedTabs.includes(params[0]) ? params[0] : "general";
     const playersService = ctx2.services.players;
     const registry = ctx2.registry;
@@ -10330,7 +10474,88 @@ var module_default5 = {
         })
       );
     }
-    const renderers = { general: renderGeneral, account: renderAccount, sync: renderSync, backup: renderBackup, customers: renderCustomers, about: renderAbout };
+    async function renderManual() {
+      const summary = await storageSummary(ctx2.storage);
+      const fileInput = el("input", { type: "file", accept: ".json,application/json", class: "input" });
+      const resultHost = el("div");
+      const doExport = async () => {
+        const bundle = await exportManualSyncBundle(ctx2, session);
+        const total = Object.values(bundle.counts).reduce((a, b) => a + b, 0);
+        downloadFile(`energy-gym-manual-sync-${nowISO().slice(0, 10)}.json`, JSON.stringify(bundle, null, 2), "application/json;charset=utf-8");
+        toast(`تم تصدير ${total} سجل — أرسل الملف للمالك ليستورده على جهازه`, "success");
+      };
+      const doImport = async () => {
+        const file = fileInput.files && fileInput.files[0];
+        if (!file) {
+          toast("اختر ملف JSON أولًا", "danger");
+          return;
+        }
+        const text = await file.text();
+        let parsed;
+        try {
+          parsed = parseBundleText(text);
+        } catch (err) {
+          toast(err.message, "danger");
+          return;
+        }
+        const data = { ...(parsed.data || {}) };
+        delete data.user;
+        delete data.role;
+        const count = Object.values(data).reduce((a, b) => a + (Array.isArray(b) ? b.length : 0), 0);
+        if (!count) {
+          toast("الملف لا يحتوي سجلات تشغيلية قابلة للدمج", "danger");
+          return;
+        }
+        const ok = await confirmDialog(`سيتم دمج ${count} سجل من ملف المزامنة في هذا الجهاز حسب تاريخ آخر تعديل. لا تُستورد الحسابات وكلمات المرور أبدًا. متابعة؟`, { confirmLabel: "دمج" });
+        if (!ok) return;
+        try {
+          const result = await importAll(ctx2.storage, { ...parsed, data }, { mode: "merge", session, audit: ctx2.audit });
+          resultHost.replaceChildren(card({
+            title: "نتيجة الدمج",
+            children: [el("div", { class: "grid cols-3" }, [
+              kv("سجلات مستوردة", String(result.imported)),
+              kv("تعارضات محفوظة", String((result.conflicts || []).length)),
+              kv("تم تخطيه", String(result.skipped || 0))
+            ])]
+          }));
+          toast(`تم الدمج: ${result.imported} سجل`, "success");
+          if (result.requiresRelogin) setTimeout(() => window.location.reload(), 1200);
+        } catch (err) {
+          toast(err.message, "danger");
+        }
+      };
+      host.replaceChildren(
+        card({
+          title: "المزامنة اليدوية مع المالك",
+          subtitle: "بدون إنترنت: صدّر ملفًا وأرسله لمالك السلسلة ليستورده، أو استورد ملفًا منه",
+          children: [
+            el("p", { class: "muted small", text: "الملف يحتوي بيانات التشغيل: اللاعبون، الدفعات، الحضور، المخزون، المبيعات، الجرد وأنواع الاشتراك. يُستورد على جهاز المالك بنفس أداة الاستيراد، والدمج بمقارنة تاريخ آخر تعديل، فلا يمسح شيئًا على جهازه." }),
+            el("p", { class: "muted small", text: "لا يحتوي الملف الحسابات ولا كلمات المرور، ولا يستوردها عند الدمج." }),
+            can(session, "expense.view")
+              ? el("p", { class: "muted small", text: "المصروفات مضمّنة لأن حسابك يراها." })
+              : el("p", { class: "muted small", text: "المصروفات غير مضمّنة في ملف هذا الحساب." }),
+            el("div", { class: "grid cols-3" }, [
+              statCard({ label: "سجلات هذا الجهاز", value: String(summary.total) }),
+              statCard({ label: "آخر استيراد", value: summary.lastImportAt ? dateTimeText(summary.lastImportAt) : "لم يحدث" }),
+              statCard({ label: "معرّف الجهاز", value: summary.deviceId || ctx2.deviceId })
+            ]),
+            el("div", { class: "row-actions" }, [
+              btn({ label: "تصدير ملف المزامنة (JSON)", variant: "primary", onClick: doExport })
+            ])
+          ]
+        }),
+        card({
+          title: "استيراد ملف مزامنة",
+          subtitle: "دمج فقط — لا يستبدل بيانات هذا الجهاز",
+          children: [
+            el("label", { class: "field" }, [el("span", { class: "field-label", text: "ملف JSON" }), fileInput]),
+            el("div", { class: "row-actions" }, [btn({ label: "دمج الملف", variant: "primary", onClick: doImport })])
+          ]
+        }),
+        resultHost
+      );
+    }
+    const renderers = { general: renderGeneral, account: renderAccount, sync: renderSync, backup: renderBackup, customers: renderCustomers, about: renderAbout, manual: renderManual };
     await renderers[tab]();
     const tabItems = [
       { key: "general", label: "عام" },
@@ -10338,6 +10563,7 @@ var module_default5 = {
       developer ? { key: "sync", label: "المزامنة السحابية" } : null,
       developer ? { key: "backup", label: "نسخ واستيراد" } : null,
       can(session, "customer.export") ? { key: "customers", label: "تصدير العملاء" } : null,
+      canManualSync ? { key: "manual", label: "المزامنة اليدوية" } : null,
       developer ? { key: "about", label: "حول" } : null
     ].filter(Boolean);
     return page({

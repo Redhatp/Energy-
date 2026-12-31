@@ -1,7 +1,10 @@
-// sw.js — عامل الخدمة: تخزين مسبق لكل الملفات + تنظيف الكاش القديم + عمل كامل دون إنترنت
-const CACHE_VERSION = "energy-gym-v1.4.1-8";
+// sw.js — عامل الخدمة: تخزين مسبق لكل ملفات التطبيق + تنظيف الكاش القديم + عمل كامل دون إنترنت
+const CACHE_VERSION = "energy-gym-v1.4.2-9";
 const CACHE_PREFIX = "energy-gym-";
+// كل ملفات القشرة: التطبيق ملف واحد (index.html) فيه كل الأنماط والسكربتات والأيقونات،
+// مع المانيفست. لا توجد ملفات أخرى في الريبو، فقائمة التخزين المسبق هذه هي القشرة كاملة.
 const PRECACHE_URLS = [
+  "./",
   "./index.html",
   "./manifest.webmanifest",
 ];
@@ -26,6 +29,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
     await Promise.all(keys.map((key) => {
+      // أي كاش قديم بنفس البادئة يُحذف: لا يبقى على الجهاز إلا نسخة واحدة حديثة
       if (key.startsWith(CACHE_PREFIX) && key !== CACHE_VERSION) return caches.delete(key);
       return Promise.resolve(false);
     }));
@@ -37,23 +41,34 @@ self.addEventListener("message", (event) => {
   if (event.data === "SKIP_WAITING") self.skipWaiting();
 });
 
-async function networkFirstNavigation(request) {
-  try {
-    const response = await fetch(request);
-    if (response && response.ok) {
-      const cache = await caches.open(CACHE_VERSION);
-      cache.put(request, response.clone());
-    }
-    return response;
-  } catch (err) {
+async function fetchAndCache(request) {
+  const response = await fetch(request);
+  if (response && response.ok) {
     const cache = await caches.open(CACHE_VERSION);
-    const cached = (await cache.match(request)) || (await cache.match("./index.html")) || (await cache.match("index.html"));
-    if (cached) return cached;
-    return new Response(
-      "<!DOCTYPE html><html lang=\"ar\" dir=\"rtl\"><meta charset=\"utf-8\"><body style=\"font-family:sans-serif;background:#0b1220;color:#e8eefb;padding:32px\"><h1>Energy GYM</h1><p>التطبيق غير متاح دون اتصال بعد. افتحه مرة واحدة وأنت متصل ليتم تخزينه بالكامل.</p></body></html>",
-      { headers: { "Content-Type": "text/html;charset=utf-8" }, status: 200 }
-    );
+    cache.put(request, response.clone());
   }
+  return response;
+}
+
+/**
+ * قشرة التطبيق: تُقدَّم من الكاش فورًا (يعمل دون إنترنت وبدون انتظار شبكة)،
+ * ويُحدَّث الكاش في الخلفية بالنسخة الجديدة إن وُجد اتصال. النسخة الجديدة تصل
+ * للجهاز عند تحديث عامل الخدمة (CACHE_VERSION) أو عند أول فتح بعد التحميل الخلفي.
+ */
+async function shellFirst(request) {
+  const cache = await caches.open(CACHE_VERSION);
+  const cached = (await cache.match(request)) || (await cache.match("./index.html")) || (await cache.match("index.html"));
+  const network = fetchAndCache(request).catch(() => null);
+  if (cached) {
+    network.catch(() => null);
+    return cached;
+  }
+  const response = await network;
+  if (response && response.ok) return response;
+  return new Response(
+    "<!DOCTYPE html><html lang=\"ar\" dir=\"rtl\"><meta charset=\"utf-8\"><body style=\"font-family:sans-serif;background:#0b1220;color:#e8eefb;padding:32px\"><h1>Energy GYM</h1><p>التطبيق غير متاح دون اتصال بعد. افتحه مرة واحدة وأنت متصل ليتم تخزينه بالكامل.</p></body></html>",
+    { headers: { "Content-Type": "text/html;charset=utf-8" }, status: 200 }
+  );
 }
 
 async function cacheFirst(request) {
@@ -77,7 +92,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (request.mode === "navigate") {
-    event.respondWith(networkFirstNavigation(request));
+    event.respondWith(shellFirst(request));
     return;
   }
   event.respondWith(cacheFirst(request));
