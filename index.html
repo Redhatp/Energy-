@@ -1967,6 +1967,7 @@ textarea.input { resize: vertical; }
     config: "cloudConfig",
     auth: "cloudAuth",
     cursor: "cloudPullCursor",
+    fullPull: "cloudFullPullAt",
     lastSync: "cloudLastSyncAt",
     lastError: "cloudLastError"
   };
@@ -1976,6 +1977,7 @@ textarea.input { resize: vertical; }
   var CLOUD_EMAIL_SUFFIX = ".energygym.app";
   var CLOUD_PULL_LIMIT = 300;
   var CLOUD_OVERLAP_MS = 60000;
+  var CLOUD_FULL_PULL_MS = 10 * 60 * 1000;
   var CLOUD_RESERVED_COLLECTIONS = ["meta", "members", "invites"];
    // إعدادات Firebase الخاصة بسلسلة Energy GYM — مدمجة حتى لا يلزم لصقها على كل جهاز
    var CLOUD_DEFAULT_CONFIG = {     apiKey: "AIzaSyCZlnEzRzyHmZ1Sc4lM6kr2j90CT8TDDoU",     authDomain: "energy-gym-e5fea.firebaseapp.com",     projectId: "energy-gym-e5fea",     storageBucket: "energy-gym-e5fea.firebasestorage.app",     messagingSenderId: "42016342891",     appId: "1:42016342891:web:7509e544f0805b86ca022e",     gymId: "energy-gym",     savedAt: "2026-12-30T00:00:00.000Z"   };
@@ -3064,7 +3066,10 @@ textarea.input { resize: vertical; }
       let networkCalls = 0;
       for (const type of this.recordTypes()) {
         try {
-          const rows = await this.rest.runQuery(type, gymId, { sinceMs }, token);
+          // سجلات المستخدمين قليلة: تُسحب كاملة في كل مزامنة حتى لا يبقى سجل دُفع متأخرًا
+          // (بعد أن تجاوز مؤشر السحب تاريخ تعديله) مخفيًا عن شاشة الموظفين إلى الأبد.
+          const sinceForType = type === "user" ? null : sinceMs;
+          const rows = await this.rest.runQuery(type, gymId, { sinceMs: sinceForType }, token);
           networkCalls += 1;
           for (const row of rows) {
             const data = (row.fields && row.fields.data) || {};
@@ -3105,7 +3110,10 @@ textarea.input { resize: vertical; }
       const startedAt = nowISO();
       try {
         const cursor = await this.storage.getMeta(CLOUD_KEYS.cursor, null);
-        const pulled = await this.pullRecords(cursor);
+        // مزامنة كاملة دورية: أي سجل دُفع متأخرًا بتاريخ تعديل قديم يصل حتى لو تجاوزه المؤشر
+        const fullAt = await this.storage.getMeta(CLOUD_KEYS.fullPull, null);
+        const fullDue = !fullAt || Date.now() - (cloudMsFromIso(fullAt) || 0) > CLOUD_FULL_PULL_MS;
+        const pulled = await this.pullRecords(fullDue ? null : cursor);
         if (!pulled.ok && !pulled.records.length) {
           throw new CloudError(pulled.message || "فشل سحب البيانات من السحابة", "pull_failed");
         }
@@ -3121,6 +3129,7 @@ textarea.input { resize: vertical; }
         this.lastSyncAt = nowISO();
         await this.storage.setMeta(CLOUD_KEYS.lastSync, this.lastSyncAt);
         await this.storage.setMeta(CLOUD_KEYS.cursor, startedAt);
+        if (fullDue) await this.storage.setMeta(CLOUD_KEYS.fullPull, startedAt);
         this.lastError = null;
         await this.storage.setMeta(CLOUD_KEYS.lastError, null);
         this.state = "idle";
@@ -9269,7 +9278,12 @@ var module_default5 = {
     }
     const userColumns = [
       { key: "username", label: "المستخدم", render: (row) => el("div", {}, [el("strong", { text: row.displayName || row.username }), el("div", { class: "muted small", text: row.username })]) },
-      { key: "role", label: "الدور", render: (row) => roleNames.get(row.roleId) || "—" },
+      { key: "role", label: "الدور", render: (row) => {
+        const name = roleNames.get(row.roleId);
+        if (name) return name;
+        // سجل بدور غير معروف لا يُخفى: يظهر بعلامة تحتاج مراجعة بدل أن يختفي بلا أثر
+        return el("span", { class: "badge tone-warn", text: row.roleId ? "دور غير معروف" : "بدون دور" });
+      } },
       { key: "branchIds", label: "الفروع", render: (row) => (row.branchIds || []).length ? el("div", { class: "tags" }, row.branchIds.map((id) => el("span", { class: "tag", text: branchNames.get(id) || "—" }))) : el("span", { class: "muted small", text: "كل الفروع" }) },
       { key: "active", label: "الحالة", render: (row) => badge(row.active !== false ? "مفعّل" : "موقوف", row.active !== false ? "success" : "muted") },
       {
