@@ -1007,7 +1007,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   // ../energy-gym/js/core/util.js
   /** رقم إصدار التطبيق — مصدر واحد. يجب أن يطابق CACHE_VERSION في sw.js (v + الرقم). */
-  var APP_VERSION = "1.8.1";
+  var APP_VERSION = "1.9.0";
   function nowISO() {
     return (/* @__PURE__ */ new Date()).toISOString();
   }
@@ -1372,6 +1372,18 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
         { key: "expense.edit", label: "تعديل مصروف" },
         { key: "expense.delete", label: "حذف مصروف" },
         { key: "expensecategory.manage", label: "إدارة بنود المصروفات" }
+      ]
+    },
+    {
+      key: "suppliers",
+      label: "الموردون والمشتريات",
+      items: [
+        { key: "supplier.view", label: "عرض الموردين والمستحقات" },
+        { key: "supplier.manage", label: "إضافة/تعديل مورد" },
+        { key: "purchase.view", label: "عرض فواتير الشراء" },
+        { key: "purchase.create", label: "تسجيل فاتورة شراء" },
+        { key: "purchase.pay", label: "سداد مستحق لمورد" },
+        { key: "purchase.delete", label: "حذف فاتورة أو سداد" }
       ]
     },
     {
@@ -10087,6 +10099,385 @@ var module_default5 = {
     }
   };
 
+  // ../energy-gym/js/modules/suppliers/repository.js
+  var SUPPLIER_PAY_METHODS = [
+    { key: "cash", label: "نقدي" },
+    { key: "bank", label: "تحويل بنكي" }
+  ];
+  /** إجمالي فاتورة من بنودها */
+  function invoiceTotal(lines) {
+    return round2((Array.isArray(lines) ? lines : []).reduce((a, line) => a + (Number(line.qtyBase) || 0) * (Number(line.unitCost) || 0), 0));
+  }
+  /** المسدَّد على فاتورة بعينها */
+  function invoicePaid(invoice, payments) {
+    const id = invoice && invoice.id;
+    return round2((payments || []).filter((p) => !p.deleted && p.invoiceId === id).reduce((a, p) => a + (Number(p.amount) || 0), 0));
+  }
+  /**
+   * حساب المورد: كم فُوتر، وكم سُدّد، وكم المتبقي الآن، وكم منه متأخر.
+   * يُحسب من السجلات دائمًا، فلا يوجد رصيد مخزَّن يمكن أن يبلى.
+   */
+  function supplierLedger(supplierId, invoices, payments, today = null) {
+    const todayKey = today || dayKey(/* @__PURE__ */ new Date());
+    const mine = (invoices || []).filter((row) => !row.deleted && row.supplierId === supplierId);
+    const paidAll = (payments || []).filter((row) => !row.deleted && row.supplierId === supplierId);
+    let invoiced = 0;
+    let owed = 0;
+    let overdue = 0;
+    let overdueCount = 0;
+    let openCount = 0;
+    for (const invoice of mine) {
+      const total = Number(invoice.total) || 0;
+      const paid = invoicePaid(invoice, paidAll);
+      const remaining = round2(total - paid);
+      invoiced = round2(invoiced + total);
+      if (remaining > 0.009) {
+        owed = round2(owed + remaining);
+        openCount += 1;
+        if (invoice.dueDate && String(invoice.dueDate).slice(0, 10) < todayKey) {
+          overdue = round2(overdue + remaining);
+          overdueCount += 1;
+        }
+      }
+    }
+    return {
+      invoiced,
+      paid: round2(paidAll.reduce((a, p) => a + (Number(p.amount) || 0), 0)),
+      owed,
+      overdue,
+      overdueCount,
+      openCount,
+      invoices: mine.length
+    };
+  }
+  var supplierEntity = defineEntity({
+    type: "supplier",
+    label: "مورد",
+    module: "suppliers",
+    scope: "none",
+    permissions: { read: "supplier.view", create: "supplier.manage", update: "supplier.manage", delete: "supplier.manage" },
+    validate(input) {
+      const out = { ...input };
+      out.name = requiredText(out.name, "name", "اسم المورد");
+      out.phone = String(out.phone || "").trim();
+      out.note = String(out.note || "").trim();
+      out.active = out.active === void 0 ? true : !!out.active;
+      return out;
+    }
+  });
+  var purchaseInvoiceEntity = defineEntity({
+    type: "purchaseinvoice",
+    label: "فاتورة شراء",
+    module: "suppliers",
+    scope: "branch",
+    permissions: { read: "purchase.view", create: "purchase.create", update: "purchase.create", delete: "purchase.delete" },
+    validate(input) {
+      const out = { ...input };
+      out.supplierId = requiredText(out.supplierId, "supplierId", "المورد");
+      out.branchId = requiredText(out.branchId, "branchId", "الفرع");
+      out.at = out.at ? new Date(out.at).toISOString() : nowISO();
+      out.dueDate = out.dueDate ? String(out.dueDate).slice(0, 10) : null;
+      out.number = String(out.number || "").trim();
+      out.lines = (Array.isArray(out.lines) ? out.lines : []).map((line) => ({
+        itemId: String(line.itemId || ""),
+        itemName: String(line.itemName || "").trim(),
+        qtyBase: Math.max(0, Math.round(toNumber(line.qtyBase, 0))),
+        unitCost: round2(toNumber(line.unitCost, 0))
+      })).filter((line) => line.qtyBase > 0 && (line.itemId || line.itemName));
+      if (!out.lines.length) throw new ValidationError("أضف بندًا واحدًا على الأقل للفاتورة");
+      out.total = invoiceTotal(out.lines);
+      if (!(out.total > 0)) throw new ValidationError("إجمالي الفاتورة يجب أن يكون أكبر من صفر");
+      out.received = out.received === true;
+      out.note = String(out.note || "").trim();
+      return out;
+    }
+  });
+  var purchasePaymentEntity = defineEntity({
+    type: "purchasepayment",
+    label: "سداد مورد",
+    module: "suppliers",
+    scope: "branch",
+    permissions: { read: "purchase.view", create: "purchase.pay", update: "purchase.pay", delete: "purchase.pay" },
+    validate(input) {
+      const out = { ...input };
+      out.invoiceId = requiredText(out.invoiceId, "invoiceId", "الفاتورة");
+      out.supplierId = requiredText(out.supplierId, "supplierId", "المورد");
+      out.branchId = String(out.branchId || "");
+      out.amount = round2(toNumber(out.amount, 0));
+      if (!(out.amount > 0)) throw Object.assign(new Error("المبلغ يجب أن يكون أكبر من صفر"), { field: "amount" });
+      out.method = String(out.method || "cash");
+      out.at = out.at ? new Date(out.at).toISOString() : nowISO();
+      out.note = String(out.note || "").trim();
+      return out;
+    }
+  });
+  var SupplierRepository = class extends BaseRepository {
+    constructor(ctx2) {
+      super(ctx2, "supplier");
+    }
+    async withBalances(session) {
+      const suppliers = await this.list(session, { sortKey: "name", sortDir: "asc" });
+      const invoices = await safeList(this.ctx, session, "purchaseinvoice");
+      const payments = await safeList(this.ctx, session, "purchasepayment");
+      return suppliers.map((supplier) => ({ ...supplier, ledger: supplierLedger(supplier.id, invoices, payments) }));
+    }
+  };
+  var PurchaseInvoiceRepository = class extends BaseRepository {
+    constructor(ctx2) {
+      super(ctx2, "purchaseinvoice");
+    }
+    /** إنشاء فاتورة، مع إدخال البضاعة للمخزون إن طلب المستخدم ذلك صراحةً */
+    async createInvoice(session, input) {
+      const invoice = await this.create(session, input, { details: "فاتورة شراء" });
+      if (invoice.received) {
+        const itemRepo = this.ctx.repos.get("item");
+        for (const line of invoice.lines) {
+          if (!line.itemId) continue;
+          try {
+            const item = await itemRepo.rawGet(line.itemId);
+            if (!item) continue;
+            const stockByBranch = { ...item.stockByBranch || {} };
+            stockByBranch[invoice.branchId] = (Number(stockByBranch[invoice.branchId]) || 0) + line.qtyBase;
+            await itemRepo.update(session, item.id, { stockByBranch }, { details: `استلام مشتريات ${line.qtyBase}` });
+          } catch (err) {
+            // لا نُسقط الفاتورة إن فشل تحديث صنف واحد
+          }
+        }
+      }
+      return invoice;
+    }
+  };
+  async function safeList(ctx2, session, type) {
+    try {
+      return await ctx2.repos.get(type).list(session, {});
+    } catch (err) {
+      return [];
+    }
+  }
+  async function renderSuppliers(ctx2, params, shell2) {
+    const session = ctx2.session;
+    const currency = ctx2.settings ? ctx2.settings.currency : "";
+    const supplierRepo = ctx2.repos.get("supplier");
+    const invoiceRepo = ctx2.repos.get("purchaseinvoice");
+    const paymentRepo = ctx2.repos.get("purchasepayment");
+    const branches = await ctx2.repos.get("branch").list(session, { sortKey: "name", sortDir: "asc" });
+    const branchNames = new Map(branches.map((b) => [b.id, b.name]));
+    const items = await safeList(ctx2, session, "item");
+    const host = el("div", { class: "stack" });
+
+    function supplierDialog(supplier = null) {
+      const builder = form({
+        fields: [
+          field({ name: "name", label: "اسم المورد", value: supplier ? supplier.name : "", required: true }),
+          field({ name: "phone", label: "الهاتف", value: supplier ? supplier.phone : "" }),
+          field({ name: "note", label: "ملاحظة", value: supplier ? supplier.note : "" })
+        ],
+        submitLabel: supplier ? "حفظ" : "إضافة المورد",
+        onCancel: () => dialog.close(),
+        onSubmit: async (values) => {
+          if (supplier) await supplierRepo.update(session, supplier.id, values);
+          else await supplierRepo.create(session, values);
+          dialog.close();
+          toast(supplier ? "تم تحديث المورد" : "تمت إضافة المورد", "success");
+          await refresh();
+        }
+      });
+      const dialog = modal({ title: supplier ? "تعديل مورد" : "مورد جديد", children: [builder.node] });
+    }
+    function invoiceDialog(supplier) {
+      const linesHost = el("div", { class: "stack tight" });
+      const totalNode = el("p", { class: "muted small", text: "" });
+      const addLine = () => {
+        linesHost.appendChild(el("div", { class: "grid cols-2 line-row" }, [
+          field({ name: "label", label: "البيان", hint: "اسم الصنف أو وصف المشترى" }).node,
+          field({
+            name: "item",
+            label: "الصنف بالمخزون (اختياري)",
+            type: "select",
+            options: [{ value: "", label: "بدون ربط بالمخزون" }, ...items.filter((i) => i.active !== false).map((i) => ({ value: i.id, label: i.name }))]
+          }).node,
+          field({ name: "qty", label: "الكمية", type: "number", min: 1, step: 1, value: 1 }).node,
+          field({ name: "cost", label: "سعر التكلفة للوحدة", type: "number", min: 0, value: 0 }).node
+        ]));
+        updateTotal();
+      };
+      // تُقرأ البنود من الحقول عند الحفظ، فلا يعتمد الحفظ على أحداث التغيير
+      const readLines = () => Array.from(linesHost.querySelectorAll(".line-row")).map((row) => {
+        const select = row.querySelector("select");
+        const text = row.querySelector("input:not([type=number])");
+        const nums = row.querySelectorAll("input[type=number]");
+        const itemId = select ? String(select.value || "") : "";
+        const found = items.find((i) => i.id === itemId);
+        const label = text ? String(text.value || "").trim() : "";
+        return {
+          itemId,
+          itemName: found ? found.name : label,
+          qtyBase: toNumber(nums[0] ? nums[0].value : 0, 0),
+          unitCost: toNumber(nums[1] ? nums[1].value : 0, 0)
+        };
+      }).filter((line) => line.qtyBase > 0 && (line.itemId || line.itemName));
+      const updateTotal = () => {
+        totalNode.textContent = `الإجمالي: ${money(invoiceTotal(readLines()), currency)}`;
+      };
+      linesHost.addEventListener("input", updateTotal);
+      addLine();
+      const builder = form({
+        fields: [
+          field({ name: "branchId", label: "الفرع", type: "select", required: true, options: branches.map((b) => ({ value: b.id, label: b.name })), value: branches[0] ? branches[0].id : "" }),
+          field({ name: "number", label: "رقم الفاتورة (اختياري)" }),
+          field({ name: "at", label: "تاريخ الفاتورة", type: "date", value: dayKey(/* @__PURE__ */ new Date()) }),
+          field({ name: "dueDate", label: "تاريخ الاستحقاق (اختياري)", type: "date" }),
+          field({ name: "received", label: "تم استلام البضاعة وإدخالها المخزون", type: "checkbox", value: false, hint: "اتركه فارغًا لو الفاتورة وصلت قبل البضاعة." }),
+          field({ name: "note", label: "ملاحظة" })
+        ],
+        submitLabel: "تسجيل الفاتورة",
+        onCancel: () => dialog.close(),
+        onSubmit: async (values) => {
+          const lines = readLines();
+          if (!lines.length) throw new ValidationError("أضف بندًا واحدًا على الأقل: البيان والكمية والتكلفة");
+          await invoiceRepo.createInvoice(session, { ...values, supplierId: supplier.id, lines });
+          dialog.close();
+          toast("تم تسجيل الفاتورة", "success");
+          await refresh();
+        }
+      });
+      const dialog = modal({
+        title: `فاتورة شراء — ${supplier.name}`,
+        wide: true,
+        children: [
+          builder.node,
+          el("div", { class: "stack tight" }, [el("p", { class: "muted small", text: "بنود الفاتورة" }), linesHost]),
+          el("div", { class: "row-actions" }, [
+            btn({ label: "+ بند", variant: "ghost small", onClick: addLine })
+          ]),
+          totalNode
+        ]
+      });
+    }
+    function payDialog(supplier, invoice) {
+      const remaining = round2((Number(invoice.total) || 0) - invoicePaid(invoice, invoice._payments || []));
+      const builder = form({
+        fields: [
+          field({ name: "amount", label: "المبلغ", type: "number", min: 0, required: true, value: remaining > 0 ? remaining : 0 }),
+          field({ name: "method", label: "طريقة السداد", type: "select", options: SUPPLIER_PAY_METHODS.map((m) => ({ value: m.key, label: m.label })), value: "cash" }),
+          field({ name: "at", label: "التاريخ", type: "date", value: dayKey(/* @__PURE__ */ new Date()) }),
+          field({ name: "note", label: "ملاحظة" })
+        ],
+        submitLabel: "تسجيل السداد",
+        onCancel: () => dialog.close(),
+        onSubmit: async (values) => {
+          await paymentRepo.create(session, { ...values, invoiceId: invoice.id, supplierId: supplier.id, branchId: invoice.branchId });
+          dialog.close();
+          toast("تم تسجيل السداد", "success");
+          await refresh();
+        }
+      });
+      const dialog = modal({ title: `سداد — ${supplier.name}`, children: [builder.node] });
+    }
+    async function refresh() {
+      const suppliers = await supplierRepo.withBalances(session);
+      const invoices = await safeList(ctx2, session, "purchaseinvoice");
+      const payments = await safeList(ctx2, session, "purchasepayment");
+      const totalOwed = round2(suppliers.reduce((a, s) => a + s.ledger.owed, 0));
+      const totalOverdue = round2(suppliers.reduce((a, s) => a + s.ledger.overdue, 0));
+      const detailId = params && params[0] ? String(params[0]) : "";
+      if (detailId) {
+        const supplier = suppliers.find((s) => s.id === detailId);
+        if (!supplier) {
+          host.replaceChildren(card({ title: "المورد غير موجود", children: [btn({ label: "رجوع", onClick: () => shell2.navigate("suppliers") })] }));
+          return;
+        }
+        const mine = invoices.filter((row) => !row.deleted && row.supplierId === supplier.id).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+        const minePayments = payments.filter((row) => !row.deleted && row.supplierId === supplier.id);
+        host.replaceChildren(
+          el("div", { class: "grid cols-2" }, [
+            statCard({ label: "المستحق الآن", value: money(supplier.ledger.owed, currency), tone: supplier.ledger.owed > 0 ? "warn" : "success" }),
+            statCard({ label: "منه متأخر", value: money(supplier.ledger.overdue, currency), tone: supplier.ledger.overdue > 0 ? "danger" : "default", hint: `${supplier.ledger.overdueCount} فاتورة` })
+          ]),
+          card({
+            title: supplier.name,
+            subtitle: `${supplier.phone || "بلا هاتف"} — ${supplier.ledger.invoices} فاتورة`,
+            children: [
+              el("div", { class: "row-actions" }, [
+                btn({ label: "+ فاتورة", variant: "primary", onClick: () => invoiceDialog(supplier) }),
+                btn({ label: "رجوع للموردين", variant: "ghost", onClick: () => shell2.navigate("suppliers") })
+              ])
+            ]
+          }),
+          card({
+            title: "الفواتير",
+            children: mine.length ? [table({
+              columns: [
+                { key: "at", label: "التاريخ", render: (r) => formatDate(String(r.at).slice(0, 10)) },
+                { key: "number", label: "رقم", render: (r) => r.number || "—" },
+                { key: "total", label: "الإجمالي", align: "end", render: (r) => money(r.total, currency) },
+                { key: "paid", label: "مسدَّد", align: "end", render: (r) => money(invoicePaid(r, minePayments), currency) },
+                { key: "dueDate", label: "استحقاق", render: (r) => r.dueDate || "—" },
+                { key: "act", label: "", render: (r) => {
+                  const remaining = round2((Number(r.total) || 0) - invoicePaid(r, minePayments));
+                  return remaining > 0.009 ? btn({ label: "سداد", variant: "ghost small", onClick: () => payDialog(supplier, { ...r, _payments: minePayments }) }) : badge("مسددة", "success");
+                } }
+              ],
+              rows: mine
+            })] : [el("p", { class: "muted small", text: "لا فواتير لهذا المورد بعد." })]
+          })
+        );
+        return;
+      }
+      host.replaceChildren(
+        el("div", { class: "grid cols-2" }, [
+          statCard({ label: "إجمالي المستحق للموردين", value: money(totalOwed, currency), tone: totalOwed > 0 ? "warn" : "success" }),
+          statCard({ label: "منه متأخر", value: money(totalOverdue, currency), tone: totalOverdue > 0 ? "danger" : "default" })
+        ]),
+        card({
+          title: "الموردون",
+          subtitle: "المستحق لكل مورد في سطر واحد",
+          actions: [can(session, "supplier.manage") ? btn({ label: "+ مورد", variant: "primary small", onClick: () => supplierDialog() }) : null].filter(Boolean),
+          children: suppliers.length ? [table({
+            columns: [
+              { key: "name", label: "المورد", render: (r) => el("strong", { text: r.name }) },
+              { key: "owed", label: "المستحق", align: "end", render: (r) => money(r.ledger.owed, currency) },
+              { key: "overdue", label: "متأخر", align: "end", render: (r) => (r.ledger.overdue > 0 ? badge(money(r.ledger.overdue, currency), "danger") : el("span", { class: "muted small", text: "—" })) },
+              { key: "open", label: "فاتورة مفتوحة", align: "center", render: (r) => String(r.ledger.openCount) },
+              { key: "act", label: "", render: (r) => btn({ label: "فتح", variant: "ghost small", onClick: () => shell2.navigate(`suppliers/${r.id}`) }) }
+            ],
+            rows: suppliers
+          })] : [el("p", { class: "muted small", text: "لا موردين بعد. أضف أول مورد لتسجيل فواتير الشراء ومتابعة المستحقات." })]
+        })
+      );
+    }
+    await refresh();
+    return page({
+      title: "الموردون",
+      subtitle: "المستحقات والمتأخرات لكل مورد، وفواتير الشراء",
+      children: [host]
+    });
+  }
+  var module_suppliers = {
+    id: "suppliers",
+    title: "الموردون",
+    icon: "🚚",
+    order: 58,
+    nav: [{ path: "suppliers", label: "الموردون", icon: "🚚", permission: "supplier.view" }],
+    routes: [{ path: "suppliers", title: "الموردون", render: renderSuppliers }],
+    register(ctx2) {
+      ctx2.repos.register("supplier", new SupplierRepository(ctx2));
+      ctx2.repos.register("purchaseinvoice", new PurchaseInvoiceRepository(ctx2));
+      ctx2.repos.register("purchasepayment", new PurchasePaymentRepository(ctx2));
+      ctx2.services.suppliers = {
+        ledger: supplierLedger,
+        invoiceTotal,
+        invoicePaid,
+        PAY_METHODS: SUPPLIER_PAY_METHODS
+      };
+    }
+  };
+  var PurchasePaymentRepository = class extends BaseRepository {
+    constructor(ctx2) {
+      super(ctx2, "purchasepayment");
+    }
+  };
+
   // ../energy-gym/js/modules/cash/repository.js
   /** طرق الدفع: النقد وحده يدخل الدرج؛ البطاقة والمحفظة تُسجَّل ولا تُحسب نقدًا */
   var PAYMENT_METHODS = [
@@ -12615,7 +13006,7 @@ var module_default5 = {
   };
 
   // ../energy-gym/js/app.js
-  var MODULES = [module_default, module_default2, module_default3, module_default4, module_default5, module_default6, module_default7, module_default8, module_cash, module_default9, module_default10, module_my, module_custom];
+  var MODULES = [module_default, module_default2, module_default3, module_default4, module_default5, module_default6, module_default7, module_default8, module_suppliers, module_cash, module_default9, module_default10, module_my, module_custom];
   var SESSION_KEY = "energygym.session";
   var SESSION_TTL_HOURS = 12;
   var ctx = null;
