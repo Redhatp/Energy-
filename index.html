@@ -1007,7 +1007,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   // ../energy-gym/js/core/util.js
   /** رقم إصدار التطبيق — مصدر واحد. يجب أن يطابق CACHE_VERSION في sw.js (v + الرقم). */
-  var APP_VERSION = "1.10.0";
+  var APP_VERSION = "1.10.1";
   function nowISO() {
     return (/* @__PURE__ */ new Date()).toISOString();
   }
@@ -10731,7 +10731,7 @@ var module_default5 = {
             columns: [
               { key: "name", label: "المورد", render: (r) => el("strong", { text: r.name }) },
               { key: "owed", label: "المستحق", align: "end", render: (r) => money(r.ledger.owed, currency) },
-              { key: "overdue", label: "متأخر", align: "end", render: (r) => (r.ledger.overdue > 0 ? badge(money(r.ledger.overdue, currency), "danger") : el("span", { class: "muted small", text: "—" })) },
+              { key: "overdue", label: "متأخر", align: "end", render: (r) => (r.ledger.overdue > 0 ? el("span", { style: { display: "inline-block" } }, [badge(money(r.ledger.overdue, currency), "danger")]) : el("span", { class: "muted small", text: "—" })) },
               { key: "open", label: "فاتورة مفتوحة", align: "center", render: (r) => String(r.ledger.openCount) },
               { key: "act", label: "", render: (r) => btn({ label: "فتح", variant: "ghost small", onClick: () => shell2.navigate(`suppliers/${r.id}`) }) }
             ],
@@ -11932,12 +11932,14 @@ var module_default5 = {
     const developerPanel = isDeveloperRecord(session.user) || (developer && devUidMatch);
     const cloudSignedIn = !!(cloudService && cloudService.auth && typeof cloudService.auth.isSignedIn === "function" && cloudService.auth.isSignedIn());
     const canManualSync = can(session, "sync.manual");
+    const canSettings = can(session, "settings.manage");
     const allowedTabs = [
+      ...(canSettings ? ["general"] : []),
       ...(developer ? ["account", "sync", "backup", "customers", "about"] : ["account", "customers"]),
       ...(developerPanel ? ["dev"] : []),
       ...(canManualSync ? ["manual"] : [])
     ];
-    const tab = allowedTabs.includes(params[0]) ? params[0] : "general";
+    const tab = allowedTabs.includes(params[0]) ? params[0] : (canSettings ? "general" : allowedTabs[0] || "account");
     const playersService = ctx2.services.players;
     const registry = ctx2.registry;
     const host = el("div", { class: "stack" });
@@ -12903,7 +12905,8 @@ var module_default5 = {
     const renderers = { general: renderGeneral, account: renderAccount, sync: renderSync, backup: renderBackup, customers: renderCustomers, about: renderAbout, manual: renderManual, dev: renderDeveloper };
     await renderers[tab]();
     const tabItems = [
-      { key: "general", label: "عام" },
+      // تبويب عام لا يظهر لمن لا يملك إدارة الإعدادات — تبويب يقود إلى رفض أسوأ من غيابه
+      can(session, "settings.manage") ? { key: "general", label: "عام" } : null,
       { key: "account", label: "حسابي" },
       developer ? { key: "sync", label: "المزامنة السحابية" } : null,
       developer ? { key: "backup", label: "نسخ واستيراد" } : null,
