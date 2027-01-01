@@ -1007,7 +1007,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   // ../energy-gym/js/core/util.js
   /** رقم إصدار التطبيق — مصدر واحد. يجب أن يطابق CACHE_VERSION في sw.js (v + الرقم). */
-  var APP_VERSION = "1.9.0";
+  var APP_VERSION = "1.10.0";
   function nowISO() {
     return (/* @__PURE__ */ new Date()).toISOString();
   }
@@ -1372,6 +1372,15 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
         { key: "expense.edit", label: "تعديل مصروف" },
         { key: "expense.delete", label: "حذف مصروف" },
         { key: "expensecategory.manage", label: "إدارة بنود المصروفات" }
+      ]
+    },
+    {
+      key: "accounts",
+      label: "الحسابات والخزائن",
+      items: [
+        { key: "account.view", label: "عرض الحسابات والأرصدة" },
+        { key: "account.manage", label: "إضافة/تعديل حساب بنكي" },
+        { key: "account.post", label: "تسجيل حركة أو تحويل بين الحسابات" }
       ]
     },
     {
@@ -10099,6 +10108,291 @@ var module_default5 = {
     }
   };
 
+  // ../energy-gym/js/modules/accounts/repository.js
+  var ACCOUNT_KINDS = [
+    { key: "bank", label: "حساب بنكي" }
+  ];
+  var ACCOUNT_ENTRY_KINDS = [
+    { key: "in", label: "إيداع/داخل" },
+    { key: "out", label: "صرف/خارج" }
+  ];
+  /** رصيد حساب مخزَّن = رصيد افتتاحي + داخل − خارج */
+  function accountBalance(account, entries) {
+    const mine = (entries || []).filter((row) => !row.deleted && row.accountId === (account && account.id));
+    const inn = round2(mine.filter((r) => r.kind === "in").reduce((a, r) => a + (Number(r.amount) || 0), 0));
+    const out = round2(mine.filter((r) => r.kind === "out").reduce((a, r) => a + (Number(r.amount) || 0), 0));
+    return {
+      opening: round2(Number(account && account.openingBalance) || 0),
+      inn,
+      out,
+      balance: round2((Number(account && account.openingBalance) || 0) + inn - out),
+      count: mine.length
+    };
+  }
+  /**
+   * نقد كل فرع يأتي من الورديات وحدها: الورديات المغلقة بعدّها المسجَّل،
+   * والوردية المفتوحة بمتوقعها الآن. لا رأي ثانٍ ولا رقم مخزَّن.
+   */
+  function cashByBranch(branches, shifts, records) {
+    return (branches || []).filter((b) => !b.deleted).map((branch) => {
+      const mine = (shifts || []).filter((s) => !s.deleted && s.branchId === branch.id);
+      const closed = mine.filter((s) => s.status === "closed");
+      const open = mine.find((s) => s.status === "open") || null;
+      const closedCash = round2(closed.reduce((a, s) => a + (Number(s.countedCash) || 0), 0));
+      const openCash = open ? cashExpected(open, records || {}).expected : 0;
+      return {
+        id: `cash:${branch.id}`,
+        branchId: branch.id,
+        name: `نقد ${branch.name}`,
+        kind: "cash",
+        closedCash,
+        openCash: round2(openCash),
+        balance: round2(closedCash + openCash),
+        closedCount: closed.length,
+        hasOpen: !!open
+      };
+    });
+  }
+  var accountEntity = defineEntity({
+    type: "account",
+    label: "حساب",
+    module: "accounts",
+    scope: "none",
+    permissions: { read: "account.view", create: "account.manage", update: "account.manage", delete: "account.manage" },
+    validate(input) {
+      const out = { ...input };
+      out.name = requiredText(out.name, "name", "اسم الحساب");
+      out.kind = "bank";
+      out.openingBalance = round2(toNumber(out.openingBalance, 0));
+      out.bankName = String(out.bankName || "").trim();
+      out.number = String(out.number || "").trim();
+      out.note = String(out.note || "").trim();
+      out.active = out.active === void 0 ? true : !!out.active;
+      return out;
+    }
+  });
+  var accountEntryEntity = defineEntity({
+    type: "accountentry",
+    label: "حركة حساب",
+    module: "accounts",
+    scope: "none",
+    permissions: { read: "account.view", create: "account.post", update: "account.post", delete: "account.post" },
+    validate(input) {
+      const out = { ...input };
+      out.accountId = requiredText(out.accountId, "accountId", "الحساب");
+      out.kind = input && input.kind === "out" ? "out" : "in";
+      out.amount = round2(toNumber(out.amount, 0));
+      if (!(out.amount > 0)) throw Object.assign(new Error("المبلغ يجب أن يكون أكبر من صفر"), { field: "amount" });
+      out.reason = requiredText(out.reason, "reason", "البيان");
+      out.at = out.at ? new Date(out.at).toISOString() : nowISO();
+      out.transferId = String(out.transferId || "");
+      out.counterAccountId = String(out.counterAccountId || "");
+      out.note = String(out.note || "").trim();
+      return out;
+    }
+  });
+  var AccountRepository = class extends BaseRepository {
+    constructor(ctx2) {
+      super(ctx2, "account");
+    }
+    async withBalances(session) {
+      const accounts = await this.list(session, { sortKey: "name", sortDir: "asc" });
+      const entries = await safeList(this.ctx, session, "accountentry");
+      return accounts.map((account) => ({ ...account, ledger: accountBalance(account, entries) }));
+    }
+  };
+  var AccountEntryRepository = class extends BaseRepository {
+    constructor(ctx2) {
+      super(ctx2, "accountentry");
+    }
+    /** تحويل بين حسابين: قيدان متقابلان مربوطان بمعرّف واحد */
+    async transfer(session, { fromId, toId, amount, reason, at }) {
+      if (!fromId || !toId || fromId === toId) throw new ValidationError("اختر حسابين مختلفين للتحويل");
+      const transferId = newId("transfer");
+      const value = round2(toNumber(amount, 0));
+      if (!(value > 0)) throw new ValidationError("مبلغ التحويل يجب أن يكون أكبر من صفر");
+      const label = String(reason || "").trim() || "تحويل بين الحسابات";
+      await this.create(session, { accountId: fromId, kind: "out", amount: value, reason: label, at, transferId, counterAccountId: toId }, { details: `تحويل خارج ${value} — ${label}` });
+      await this.create(session, { accountId: toId, kind: "in", amount: value, reason: label, at, transferId, counterAccountId: fromId }, { details: `تحويل داخل ${value} — ${label}` });
+      return transferId;
+    }
+  };
+  async function renderAccounts(ctx2, params, shell2) {
+    const session = ctx2.session;
+    const currency = ctx2.settings ? ctx2.settings.currency : "";
+    const accountRepo = ctx2.repos.get("account");
+    const entryRepo = ctx2.repos.get("accountentry");
+    const branches = await ctx2.repos.get("branch").list(session, { sortKey: "name", sortDir: "asc" });
+    const host = el("div", { class: "stack" });
+    const shiftRepo = ctx2.repos.get("cashshift");
+    const cashRepo = shiftRepo;
+    async function recordsForCash() {
+      try {
+        return await cashRepo.recordsFor(session);
+      } catch (err) {
+        return { payments: [], sales: [], expenses: [] };
+      }
+    }
+    function accountDialog(account = null) {
+      const builder = form({
+        fields: [
+          field({ name: "name", label: "اسم الحساب", value: account ? account.name : "", required: true }),
+          field({ name: "bankName", label: "البنك", value: account ? account.bankName : "" }),
+          field({ name: "openingBalance", label: "الرصيد الافتتاحي", type: "number", value: account ? account.openingBalance : 0 }),
+          field({ name: "note", label: "ملاحظة", value: account ? account.note : "" })
+        ],
+        submitLabel: account ? "حفظ" : "إضافة الحساب",
+        onCancel: () => dialog.close(),
+        onSubmit: async (values) => {
+          if (account) await accountRepo.update(session, account.id, values);
+          else await accountRepo.create(session, values);
+          dialog.close();
+          toast(account ? "تم تحديث الحساب" : "تمت إضافة الحساب", "success");
+          await refresh();
+        }
+      });
+      const dialog = modal({ title: account ? "تعديل حساب" : "حساب بنكي جديد", children: [builder.node] });
+    }
+    function entryDialog(account) {
+      const builder = form({
+        fields: [
+          field({ name: "kind", label: "نوع الحركة", type: "select", options: ACCOUNT_ENTRY_KINDS.map((k) => ({ value: k.key, label: k.label })), value: "in" }),
+          field({ name: "amount", label: "المبلغ", type: "number", min: 0, required: true }),
+          field({ name: "reason", label: "البيان", required: true }),
+          field({ name: "at", label: "التاريخ", type: "date", value: dayKey(/* @__PURE__ */ new Date()) })
+        ],
+        submitLabel: "تسجيل الحركة",
+        onCancel: () => dialog.close(),
+        onSubmit: async (values) => {
+          await entryRepo.create(session, { ...values, accountId: account.id });
+          dialog.close();
+          toast("تم تسجيل الحركة", "success");
+          await refresh();
+        }
+      });
+      const dialog = modal({ title: `حركة على ${account.name}`, children: [builder.node] });
+    }
+    function transferDialog(accounts) {
+      const options = accounts.map((a) => ({ value: a.id, label: a.name }));
+      const builder = form({
+        fields: [
+          field({ name: "fromId", label: "من حساب", type: "select", options, value: options[0] ? options[0].value : "" }),
+          field({ name: "toId", label: "إلى حساب", type: "select", options, value: options[1] ? options[1].value : "" }),
+          field({ name: "amount", label: "المبلغ", type: "number", min: 0, required: true }),
+          field({ name: "reason", label: "البيان" }),
+          field({ name: "at", label: "التاريخ", type: "date", value: dayKey(/* @__PURE__ */ new Date()) })
+        ],
+        submitLabel: "تنفيذ التحويل",
+        onCancel: () => dialog.close(),
+        onSubmit: async (values) => {
+          await entryRepo.transfer(session, values);
+          dialog.close();
+          toast("تم التحويل", "success");
+          await refresh();
+        }
+      });
+      const dialog = modal({ title: "تحويل بين الحسابات", children: [builder.node] });
+    }
+    async function refresh() {
+      const accounts = await accountRepo.withBalances(session);
+      const entries = await safeList(ctx2, session, "accountentry");
+      const shifts = await safeList(ctx2, session, "cashshift");
+      const cash = cashByBranch(branches, shifts, await recordsForCash());
+      const cashTotal = round2(cash.reduce((a, c) => a + c.balance, 0));
+      const bankTotal = round2(accounts.reduce((a, acc) => a + acc.ledger.balance, 0));
+      const detailId = params && params[0] ? String(params[0]) : "";
+      const top = el("div", { class: "grid cols-2" }, [
+        statCard({ label: "النقد في الفروع", value: money(cashTotal, currency), hint: "من الورديات المغلقة والمفتوحة" }),
+        statCard({ label: "البنوك", value: money(bankTotal, currency), hint: `${accounts.length} حساب` }),
+        statCard({ label: "الإجمالي", value: money(round2(cashTotal + bankTotal), currency), tone: "success" })
+      ]);
+      if (detailId && accounts.some((a) => a.id === detailId)) {
+        const account = accounts.find((a) => a.id === detailId);
+        const mine = entries.filter((e) => !e.deleted && e.accountId === account.id).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+        host.replaceChildren(
+          top,
+          el("div", { class: "grid cols-2" }, [
+            statCard({ label: "رصيد الحساب الآن", value: money(account.ledger.balance, currency), tone: "success" }),
+            statCard({ label: "افتتاحي", value: money(account.ledger.opening, currency), hint: `داخل ${money(account.ledger.inn, currency)} · خارج ${money(account.ledger.out, currency)}` })
+          ]),
+          card({
+            title: account.name,
+            subtitle: [account.bankName, account.number].filter(Boolean).join(" — ") || "حساب بنكي",
+            children: [
+              el("div", { class: "row-actions" }, [
+                can(session, "account.post") ? btn({ label: "حركة", variant: "primary", onClick: () => entryDialog(account) }) : null,
+                can(session, "account.post") && accounts.length > 1 ? btn({ label: "تحويل", variant: "ghost", onClick: () => transferDialog(accounts) }) : null,
+                btn({ label: "رجوع", variant: "ghost", onClick: () => shell2.navigate("accounts") })
+              ].filter(Boolean))
+            ]
+          }),
+          card({
+            title: "الحركات",
+            children: mine.length ? [table({
+              columns: [
+                { key: "at", label: "التاريخ", render: (r) => formatDate(String(r.at).slice(0, 10)) },
+                { key: "kind", label: "النوع", render: (r) => badge(r.kind === "out" ? "خارج" : "داخل", r.kind === "out" ? "warn" : "success") },
+                { key: "amount", label: "المبلغ", align: "end", render: (r) => money(r.amount, currency) },
+                { key: "reason", label: "البيان" }
+              ],
+              rows: mine
+            })] : [el("p", { class: "muted small", text: "لا حركات على هذا الحساب بعد." })]
+          })
+        );
+        return;
+      }
+      host.replaceChildren(
+        top,
+        card({
+          title: "النقد في الفروع",
+          subtitle: "يُحسب من الورديات: المغلقة بعدّها، والمفتوحة بمتوقعها",
+          children: cash.length ? [table({
+            columns: [
+              { key: "name", label: "الفرع", render: (r) => el("strong", { text: r.name }) },
+              { key: "closedCash", label: "ورديات مغلقة", align: "end", render: (r) => money(r.closedCash, currency) },
+              { key: "openCash", label: "وردية مفتوحة", align: "end", render: (r) => (r.hasOpen ? money(r.openCash, currency) : el("span", { class: "muted small", text: "—" })) },
+              { key: "balance", label: "النقد الآن", align: "end", render: (r) => badge(money(r.balance, currency), "success") },
+              { key: "act", label: "", render: (r) => btn({ label: "الخزنة", variant: "ghost small", onClick: () => shell2.navigate("cash") }) }
+            ],
+            rows: cash
+          })] : [el("p", { class: "muted small", text: "لا فروع بعد." })]
+        }),
+        card({
+          title: "الحسابات البنكية",
+          actions: [can(session, "account.manage") ? btn({ label: "+ حساب", variant: "primary small", onClick: () => accountDialog() }) : null].filter(Boolean),
+          children: accounts.length ? [table({
+            columns: [
+              { key: "name", label: "الحساب", render: (r) => el("div", {}, [el("strong", { text: r.name }), el("div", { class: "muted small", text: r.bankName || "—" })]) },
+              { key: "balance", label: "الرصيد", align: "end", render: (r) => money(r.ledger.balance, currency) },
+              { key: "count", label: "حركات", align: "center", render: (r) => String(r.ledger.count) },
+              { key: "act", label: "", render: (r) => btn({ label: "فتح", variant: "ghost small", onClick: () => shell2.navigate(`accounts/${r.id}`) }) }
+            ],
+            rows: accounts
+          })] : [el("p", { class: "muted small", text: "لا حسابات بنكية بعد. أضف حسابًا ليتضح أين يقف رصيد البنك مقابل نقد كل فرع." })]
+        })
+      );
+    }
+    await refresh();
+    return page({
+      title: "الحسابات",
+      subtitle: "نقد كل فرع من الورديات، وأرصدة البنوك، والإجمالي في الأعلى",
+      children: [host]
+    });
+  }
+  var module_accounts = {
+    id: "accounts",
+    title: "الحسابات",
+    icon: "🏦",
+    order: 62,
+    nav: [{ path: "accounts", label: "الحسابات", icon: "🏦", permission: "account.view" }],
+    routes: [{ path: "accounts", title: "الحسابات", render: renderAccounts }],
+    register(ctx2) {
+      ctx2.repos.register("account", new AccountRepository(ctx2));
+      ctx2.repos.register("accountentry", new AccountEntryRepository(ctx2));
+      ctx2.services.accounts = { balance: accountBalance, cashByBranch, KINDS: ACCOUNT_KINDS, ENTRY_KINDS: ACCOUNT_ENTRY_KINDS };
+    }
+  };
+
   // ../energy-gym/js/modules/suppliers/repository.js
   var SUPPLIER_PAY_METHODS = [
     { key: "cash", label: "نقدي" },
@@ -13006,7 +13300,7 @@ var module_default5 = {
   };
 
   // ../energy-gym/js/app.js
-  var MODULES = [module_default, module_default2, module_default3, module_default4, module_default5, module_default6, module_default7, module_default8, module_suppliers, module_cash, module_default9, module_default10, module_my, module_custom];
+  var MODULES = [module_default, module_default2, module_default3, module_default4, module_default5, module_default6, module_default7, module_default8, module_suppliers, module_cash, module_accounts, module_default9, module_default10, module_my, module_custom];
   var SESSION_KEY = "energygym.session";
   var SESSION_TTL_HOURS = 12;
   var ctx = null;
