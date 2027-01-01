@@ -81,6 +81,11 @@ service cloud.firestore {
             || isGymOwner(colGym(collection)));
       allow delete: if false;
     }
+    // إعدادات المطوّر العامة: يقرأها كل تطبيق، ويكتبها حساب المطوّر فقط
+    match /appConfig/{docId} {
+      allow get: if signedIn();
+      allow write: if signedIn() && request.auth.uid == "4LxXDqf8xaUF39Ey8QyxC1nyZGm2";
+    }
     match /{document=**} { allow read, write: if false; }
   }
 }
