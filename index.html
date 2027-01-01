@@ -1007,7 +1007,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   // ../energy-gym/js/core/util.js
   /** رقم إصدار التطبيق — مصدر واحد. يجب أن يطابق CACHE_VERSION في sw.js (v + الرقم). */
-  var APP_VERSION = "1.6.0";
+  var APP_VERSION = "1.8.0";
   function nowISO() {
     return (/* @__PURE__ */ new Date()).toISOString();
   }
@@ -1375,6 +1375,16 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       ]
     },
     {
+      key: "cash",
+      label: "الخزنة والورديات",
+      items: [
+        { key: "cash.view", label: "عرض الخزنة والورديات" },
+        { key: "cash.open", label: "فتح وردية ورصيد بداية" },
+        { key: "cash.close", label: "إغلاق وردية وتوقيع الدرج" },
+        { key: "cash.manage", label: "إدارة الورديات وحذفها" }
+      ]
+    },
+    {
       key: "reports",
       label: "التقارير",
       items: [
@@ -1566,6 +1576,16 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       if (builtin) return builtin.permissions;
     }
     return role.permissions || {};
+  }
+  /**
+   * من يستطيع العمل أثناء وضع الصيانة: المطوّر، أو من يملك إدارة النظام، أو السوبر أدمن.
+   * لم يعد الباب مربوطًا بمفتاح دور super_admin وحده، حتى لا يُقفل حساب مالك بصلاحيات كاملة.
+   */
+  function bypassesMaintenance(session) {
+    if (!session || !session.user) return false;
+    if (isDeveloperRecord(session.user)) return true;
+    if (isSuperAdmin(session)) return true;
+    return can(session, "system.manage");
   }
   function isSuperAdmin(session) {
     return !!(session && session.role && session.role.key === "super_admin");
@@ -5042,7 +5062,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       }
       const appConfig = this.ctx.appConfig || null;
       // وضع الصيانة: يوقف الشاشات كلها لغير المالك، ويبقى المالك قادرًا على العمل والتصحيح
-      if (appConfig && appConfig.maintenance && appConfig.maintenance.enabled && !isSuperAdmin(this.ctx.session)) {
+      if (appConfig && appConfig.maintenance && appConfig.maintenance.enabled && !bypassesMaintenance(this.ctx.session)) {
         this.currentPath = route.path;
         this.setActiveNav(route.path);
         this.main.classList.remove("loading");
@@ -5558,6 +5578,67 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       { key: "outstanding", label: "متأخرات", align: "end", render: (r) => money(r.outstanding, currency) },
       { key: "playersCount", label: "لاعبون", align: "center" }
     ];
+    // جدول الفروع: فترة قابلة للتغيير ومقارنة مع الفترة السابقة بنفس الطول
+    const branchState = { preset: "month" };
+    const branchHost = el("div", { class: "stack" });
+    function previousRange(from, to) {
+      const fromD = toDate(from);
+      const toD = toDate(to);
+      if (!fromD || !toD) return null;
+      const days = Math.max(1, Math.round((toD - fromD) / 864e5) + 1);
+      return { from: dayKey(addDays(fromD, -days)), to: dayKey(addDays(fromD, -1)) };
+    }
+    function deltaBadge(delta, currency) {
+      if (delta === null || delta === void 0) return el("span", { class: "muted small", text: "—" });
+      const up = delta >= 0;
+      return badge(`${up ? "▲" : "▼"} ${money(Math.abs(delta), currency)}`, up ? "success" : "danger");
+    }
+    function renderBranchCard() {
+      const range = presetRange(branchState.preset);
+      const current = buildReport(records, range);
+      const prevRange = previousRange(range.from, range.to);
+      const before = prevRange ? buildReport(records, prevRange) : null;
+      const prevByBranch = new Map(((before && before.byBranch) || []).map((r) => [r.branchId, r]));
+      const rows = current.byBranch.map((row) => {
+        const old = prevByBranch.get(row.branchId) || null;
+        return { ...row, profitDelta: old ? round2(row.profit - old.profit) : null };
+      });
+      rows.push({
+        branchId: "__all__",
+        branchName: "الإجمالي",
+        totalRevenue: current.totals.totalRevenue,
+        productCost: current.totals.productCost,
+        expenses: current.totals.expenses,
+        profit: current.totals.profit,
+        net: current.totals.net,
+        outstanding: current.totals.outstanding,
+        playersCount: current.totals.playersCount,
+        profitDelta: before ? round2(current.totals.profit - before.totals.profit) : null
+      });
+      const columns = [
+        { key: "branchName", label: "الفرع" },
+        { key: "totalRevenue", label: "الإيراد", align: "end", render: (r) => money(r.totalRevenue, currency) },
+        { key: "productCost", label: "تكلفة البضاعة", align: "end", render: (r) => money(r.productCost, currency) },
+        { key: "expenses", label: "المصروفات", align: "end", render: (r) => money(r.expenses, currency) },
+        { key: "profit", label: "الربح", align: "end", render: (r) => badge(money(r.profit, currency), r.profit >= 0 ? "success" : "danger") },
+        { key: "net", label: "صافي التدفق", align: "end", render: (r) => money(r.net, currency) },
+        { key: "profitDelta", label: "مقابل الفترة السابقة", align: "end", render: (r) => deltaBadge(r.profitDelta, currency) },
+        { key: "outstanding", label: "متأخرات", align: "end", render: (r) => money(r.outstanding, currency) },
+        { key: "playersCount", label: "لاعبون", align: "center" }
+      ];
+      const worst = rows.filter((r) => r.branchId !== "__all__" && r.profit < 0);
+      branchHost.replaceChildren(card({
+        title: "أداء الفروع",
+        subtitle: `${rangeLabel(range.from, range.to)} — الربح = الإيراد − تكلفة البضاعة − المصروفات`,
+        children: [
+          tabs({ items: REPORT_PRESETS.filter((p) => p.key !== "custom"), active: branchState.preset, onSelect: (key) => { branchState.preset = key; renderBranchCard(); } }),
+          rows.length > 1 ? table({ columns, rows }) : el("p", { class: "muted small", text: "لا بيانات في هذه الفترة." }),
+          worst.length ? el("p", { class: "muted small", text: `فروع بالخسارة في هذه الفترة: ${worst.map((r) => r.branchName).join(" · ")}` }) : null,
+          el("p", { class: "muted small", text: "صافي التدفق = الإيراد − المصروفات، قبل خصم تكلفة البضاعة المباعة. الربح يخصمها." })
+        ].filter(Boolean)
+      }));
+    }
+    renderBranchCard();
     return page({
       title: "لوحة التحكم",
       subtitle: `ملخص اليوم والشهر — ${branches.length} فروع`,
@@ -5567,19 +5648,19 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       ].filter(Boolean),
       children: [
         el("div", { class: "grid cols-4" }, [
-          statCard({ label: "إيراد اليوم", value: money(data.today.totals.totalRevenue, currency), hint: `${data.today.totals.attendanceCount} حضور اليوم`, tone: "success" }),
+          statCard({ label: "إيراد اليوم", value: money(data.today.totals.totalRevenue, currency), hint: `${data.today.totals.attendanceCount} حضور اليوم` }),
           statCard({ label: "مصروفات اليوم", value: money(data.today.totals.expenses, currency), tone: "warn" }),
-          statCard({ label: "صافي اليوم", value: money(data.today.totals.net, currency), tone: data.today.totals.net >= 0 ? "success" : "danger" }),
-          statCard({ label: "إيراد الشهر", value: money(data.month.totals.totalRevenue, currency), hint: `صافي ${money(data.month.totals.net, currency)}` })
+          statCard({ label: "ربح اليوم", value: money(data.today.totals.profit, currency), hint: `بعد تكلفة بضاعة ${money(data.today.totals.productCost, currency)}`, tone: data.today.totals.profit >= 0 ? "success" : "danger" }),
+          statCard({ label: "صافي التدفق اليوم", value: money(data.today.totals.net, currency), hint: "الإيراد − المصروفات، قبل تكلفة البضاعة" })
         ]),
         el("div", { class: "grid cols-4" }, [
-          statCard({ label: "اللاعبون", value: String(data.playersCount), hint: `${data.activePlayersCount} نشط` }),
-          statCard({ label: "جلسات متبقية", value: String(data.totalRemainingSessions) }),
+          statCard({ label: "ربح الشهر", value: money(data.month.totals.profit, currency), hint: `من إيراد ${money(data.month.totals.totalRevenue, currency)}`, tone: data.month.totals.profit >= 0 ? "success" : "danger" }),
+          statCard({ label: "اللاعبون", value: String(data.playersCount), hint: `${data.activePlayersCount} نشط · ${data.totalRemainingSessions} جلسة متبقية` }),
           statCard({ label: "متأخرات", value: money(data.allTime.totals.outstanding, currency), tone: data.allTime.totals.outstanding > 0 ? "warn" : "default" }),
-          statCard({ label: "هامش المنتجات", value: money(data.allTime.totals.productMargin, currency), hint: `من مبيعات ${money(data.allTime.totals.productRevenue, currency)}`, tone: "success" })
+          statCard({ label: "هامش المنتجات", value: money(data.allTime.totals.productMargin, currency), hint: `من مبيعات ${money(data.allTime.totals.productRevenue, currency)}` })
         ]),
         card({ title: "منتجات مباعة — كل الفروع", subtitle: "سعر الشراء، سعر البيع، والهامش بالمبلغ والنسبة", children: data.products.length ? [table({ columns: productColumns, rows: data.products })] : [el("p", { class: "muted small", text: "لا مبيعات منتجات بعد." })] }),
-        card({ title: "الفروع هذا الشهر", children: data.month.byBranch.length ? [table({ columns: branchColumns, rows: data.month.byBranch })] : [el("p", { class: "muted small", text: "لا توجد فروع." })] }),
+        branchHost,
         card({ title: "اختصارات", children: [el("div", { class: "row-actions" }, [
           btn({ label: "تسجيل لاعب", onClick: () => shell2.navigate("players") }),
           btn({ label: "بيع منتج", onClick: () => shell2.navigate("inventory/sales") }),
@@ -9564,6 +9645,9 @@ var module_default5 = {
     const totalRevenue = round2(subscriptionRevenue + sessionRevenue + otherRevenue + productRevenue);
     const totalExpenses = sumBy(expenses, (e) => e.amount);
     const net = round2(totalRevenue - totalExpenses);
+    // الربح الحقيقي: الإيراد − تكلفة البضاعة المباعة − المصروفات. الصافي لا يخصم تكلفة البضاعة.
+    const grossProfit = round2(totalRevenue - productCost);
+    const profit = round2(grossProfit - totalExpenses);
     const players = (records.players || []).filter((p) => !p.deleted && inBranch(p));
     const financials = records.services && records.services.players;
     const outstandingFor = (player) => {
@@ -9595,6 +9679,8 @@ var module_default5 = {
         productRevenue: prod,
         productCost: cost,
         productMargin: round2(prod - cost),
+        grossProfit: round2(rev - cost),
+        profit: round2(rev - cost - exp),
         totalRevenue: rev,
         expenses: exp,
         net: round2(rev - exp),
@@ -9633,7 +9719,8 @@ var module_default5 = {
           payments.filter((p) => dayKey(p.at) === day).reduce((a, p) => a + (Number(p.amount) || 0), 0) + sales.filter((s) => dayKey(s.at) === day).reduce((a, s) => a + (Number(s.total) || 0), 0)
         );
         const expensesDay = round2(expenses.filter((e) => dayKey(e.at) === day).reduce((a, e) => a + (Number(e.amount) || 0), 0));
-        series.push({ day, revenue, expenses: expensesDay, net: round2(revenue - expensesDay) });
+        const costDay = round2(sales.filter((s) => dayKey(s.at) === day).reduce((a, s) => a + (Number(s.purchasePrice) || 0) * (Number(s.qtyBase) || 0), 0));
+        series.push({ day, revenue, expenses: expensesDay, productCost: costDay, net: round2(revenue - expensesDay), profit: round2(revenue - costDay - expensesDay) });
       }
     }
     return {
@@ -9645,8 +9732,10 @@ var module_default5 = {
         productRevenue,
         productCost,
         productMargin,
+        grossProfit,
         totalRevenue,
         expenses: totalExpenses,
+        profit,
         net,
         outstanding,
         collected: totalRevenue,
@@ -9733,6 +9822,7 @@ var module_default5 = {
       { key: "productCost", label: "تكلفة المنتجات" },
       { key: "productMargin", label: "هامش المنتجات" },
       { key: "expenses", label: "المصروفات" },
+      { key: "profit", label: "الربح (بعد تكلفة البضاعة والمصروفات)" },
       { key: "net", label: "صافي التدفق النقدي" },
       { key: "outstanding", label: "مستحقات متأخرة" }
     ];
@@ -9747,6 +9837,7 @@ var module_default5 = {
       productCost: report.totals.productCost,
       productMargin: report.totals.productMargin,
       expenses: report.totals.expenses,
+      profit: report.totals.profit,
       net: report.totals.net,
       outstanding: report.totals.outstanding
     });
@@ -9824,7 +9915,9 @@ var module_default5 = {
         { key: "otherRevenue", label: "أخرى", align: "end", render: (r) => money(r.otherRevenue, currency) },
         { key: "totalRevenue", label: "الإيراد", align: "end", render: (r) => money(r.totalRevenue, currency) },
         { key: "expenses", label: "المصروفات", align: "end", render: (r) => money(r.expenses, currency) },
-        { key: "net", label: "الصافي", align: "end", render: (r) => money(r.net, currency) },
+        { key: "productCost", label: "تكلفة البضاعة", align: "end", render: (r) => money(r.productCost, currency) },
+        { key: "profit", label: "الربح", align: "end", render: (r) => money(r.profit, currency) },
+        { key: "net", label: "صافي التدفق", align: "end", render: (r) => money(r.net, currency) },
         { key: "outstanding", label: "متأخرات", align: "end", render: (r) => money(r.outstanding, currency) },
         { key: "attendanceCount", label: "حضور", align: "center" }
       ];
@@ -9890,9 +9983,34 @@ var module_default5 = {
         el("div", { class: "grid cols-4" }, [
           statCard({ label: "إجمالي الإيراد", value: money(t.totalRevenue, currency), hint: `اشتراكات ${money(t.subscriptionRevenue, currency)} + جلسات ${money(t.sessionRevenue, currency)} + منتجات ${money(t.productRevenue, currency)}`, tone: "success" }),
           statCard({ label: "المصروفات", value: money(t.expenses, currency), tone: "warn" }),
+          statCard({ label: "الربح", value: money(t.profit, currency), hint: `بعد تكلفة بضاعة ${money(t.productCost, currency)}`, tone: t.profit >= 0 ? "success" : "danger" }),
+          statCard({ label: "تكلفة البضاعة المباعة", value: money(t.productCost, currency), hint: "تكلفة الأصناف المباعة في الفترة" }),
           statCard({ label: "صافي التدفق النقدي", value: money(t.net, currency), tone: t.net >= 0 ? "success" : "danger" }),
           statCard({ label: "مستحقات متأخرة", value: money(t.outstanding, currency), hint: `${t.playersCount} لاعب — ${t.attendanceCount} حضور` })
         ]),
+        card({
+          title: "قائمة الدخل — الربح والخسارة",
+          subtitle: `${rangeLabel(state.from, state.to)} — ${state.branchId ? branches.filter((b) => b.id === state.branchId).map((b) => b.name).join("") || "الفرع" : "كل الفروع"}`,
+          children: [
+            el("div", { class: "stack tight" }, [
+              { line: "إيراد الاشتراكات", amount: t.subscriptionRevenue },
+              { line: "إيراد الجلسات", amount: t.sessionRevenue },
+              { line: "مبيعات المنتجات", amount: t.productRevenue },
+              { line: "إيرادات أخرى", amount: t.otherRevenue },
+              { line: "إجمالي الإيراد", amount: t.totalRevenue, strong: true },
+              { line: "(−) تكلفة البضاعة المباعة", amount: -t.productCost },
+              { line: "إجمالي الربح", amount: t.grossProfit, strong: true },
+              { line: "(−) المصروفات", amount: -t.expenses },
+              { line: "صافي الربح", amount: t.profit, strong: true }
+            ].map((row) => el("div", {
+              style: { display: "flex", justifyContent: "space-between", gap: "10px", padding: "6px 0", borderBottom: row.strong ? "1px solid var(--line)" : "none" }
+            }, [
+              el("span", { text: row.line, style: row.strong ? { fontWeight: "700" } : null }),
+              el("span", { text: money(row.amount, currency), style: row.strong ? { fontWeight: "700" } : null })
+            ]))),
+            el("p", { class: "muted small", text: `هامش الربح ${t.marginPercent}% — الربح = الإيراد − تكلفة البضاعة المباعة − المصروفات. صافي التدفق النقدي (${money(t.net, currency)}) لا يخصم تكلفة البضاعة، فاستخدم الربح لقياس الأداء.` })
+          ]
+        }),
         card({ title: "التفصيل حسب الفرع", subtitle: "الإيراد والمصروف والصافي والمتأخرات لكل فرع", children: [table({ columns: branchColumns, rows: report.byBranch, empty: "لا توجد فروع" })] }),
         card({
           title: "المنتجات المباعة — سعر الشراء والبيع والهامش",
@@ -9953,6 +10071,318 @@ var module_default5 = {
         seriesCSV,
         build: async (session, options) => buildReport(await loadRecords(ctx2, session), options)
       };
+    }
+  };
+
+  // ../energy-gym/js/modules/cash/repository.js
+  var CASH_MOVE_KINDS = [
+    { key: "in", label: "إيداع في الدرج" },
+    { key: "out", label: "صرف من الدرج" }
+  ];
+  /**
+   * المتوقع في الدرج: يُحسب من السجلات نفسها (دفعات نقدية + بيع منتجات − مصروفات نقدية)
+   * زائد حركات الوردية اليدوية. لا يُخزَّن رقم متوقع قبل الإغلاق، حتى لا يبلى.
+   */
+  function cashExpected(shift, records = {}) {
+    const start = toDate(shift && shift.openedAt);
+    const end = toDate(shift && shift.closedAt) || /* @__PURE__ */ new Date();
+    const from = start ? start.getTime() : 0;
+    const to = end.getTime();
+    const inWindow = (row) => {
+      const d = toDate(row.at || row.createdAt);
+      if (!d) return false;
+      const t = d.getTime();
+      return t >= from && t <= to;
+    };
+    const sameBranch = (row) => !shift.branchId || row.branchId === shift.branchId;
+    const isCash = (row) => !row.method || row.method === "cash";
+    const sum = (list, fn) => round2((list || []).reduce((a, row) => a + (Number(fn(row)) || 0), 0));
+    const paymentsIn = sum((records.payments || []).filter((r) => !r.deleted && sameBranch(r) && inWindow(r) && isCash(r)), (r) => r.amount);
+    const salesIn = sum((records.sales || []).filter((r) => !r.deleted && sameBranch(r) && inWindow(r)), (r) => r.total);
+    const expensesOut = sum((records.expenses || []).filter((r) => !r.deleted && sameBranch(r) && inWindow(r) && isCash(r)), (r) => r.amount);
+    const movements = Array.isArray(shift && shift.movements) ? shift.movements : [];
+    const movesIn = sum(movements.filter((m) => m.kind === "in"), (m) => m.amount);
+    const movesOut = sum(movements.filter((m) => m.kind === "out"), (m) => m.amount);
+    const opening = round2(Number(shift && shift.openingFloat) || 0);
+    return {
+      opening,
+      paymentsIn,
+      salesIn,
+      expensesOut,
+      movesIn,
+      movesOut,
+      cashIn: round2(paymentsIn + salesIn + movesIn),
+      cashOut: round2(expensesOut + movesOut),
+      expected: round2(opening + paymentsIn + salesIn + movesIn - expensesOut - movesOut)
+    };
+  }
+  var cashShiftEntity = defineEntity({
+    type: "cashshift",
+    label: "وردية نقدية",
+    module: "cash",
+    scope: "branch",
+    permissions: { read: "cash.view", create: "cash.open", update: "cash.close", delete: "cash.manage" },
+    validate(input) {
+      const out = { ...input };
+      out.branchId = requiredText(out.branchId, "branchId", "الفرع");
+      out.openingFloat = round2(toNumber(out.openingFloat, 0));
+      if (out.openingFloat < 0) throw Object.assign(new Error("رصيد البداية لا يكون سالبًا"), { field: "openingFloat" });
+      out.status = out.status === "closed" ? "closed" : "open";
+      out.openedAt = out.openedAt ? new Date(out.openedAt).toISOString() : nowISO();
+      out.openedBy = String(out.openedBy || "");
+      out.openedByName = String(out.openedByName || "");
+      out.movements = (Array.isArray(out.movements) ? out.movements : []).map((m) => ({
+        id: String(m.id || newId("cashmove")),
+        at: m.at ? new Date(m.at).toISOString() : nowISO(),
+        kind: m.kind === "out" ? "out" : "in",
+        amount: round2(toNumber(m.amount, 0)),
+        reason: String(m.reason || "").trim(),
+        by: String(m.by || ""),
+        byName: String(m.byName || "")
+      })).filter((m) => m.amount > 0);
+      out.countedCash = out.countedCash === null || out.countedCash === void 0 || out.countedCash === "" ? null : round2(toNumber(out.countedCash, 0));
+      out.expectedCash = out.expectedCash === null || out.expectedCash === void 0 ? null : round2(toNumber(out.expectedCash, 0));
+      out.variance = out.countedCash === null || out.expectedCash === null ? null : round2(out.countedCash - out.expectedCash);
+      out.closedAt = out.closedAt ? new Date(out.closedAt).toISOString() : null;
+      out.closedBy = String(out.closedBy || "");
+      out.closedByName = String(out.closedByName || "");
+      out.signedBy = String(out.signedBy || "").trim();
+      out.note = String(out.note || "").trim();
+      return out;
+    }
+  });
+  var CashRepository = class extends BaseRepository {
+    constructor(ctx2) {
+      super(ctx2, "cashshift");
+    }
+    async openFor(session, branchId) {
+      const rows = await this.list(session, { sortKey: "openedAt", sortDir: "desc" });
+      return rows.find((row) => row.status === "open" && (!branchId || row.branchId === branchId)) || null;
+    }
+    async openShift(session, { branchId, openingFloat, note }) {
+      const existing = await this.openFor(session, branchId);
+      if (existing) throw new ValidationError("توجد وردية مفتوحة على هذا الفرع — أغلقها أولًا");
+      const user = session && session.user ? session.user : {};
+      return this.create(session, {
+        branchId,
+        openingFloat,
+        status: "open",
+        openedAt: nowISO(),
+        openedBy: user.id || "",
+        openedByName: user.displayName || user.username || "",
+        note
+      }, { details: "فتح وردية نقدية" });
+    }
+    async addMovement(session, shift, { kind, amount, reason }) {
+      const user = session && session.user ? session.user : {};
+      const movements = Array.isArray(shift.movements) ? shift.movements.slice() : [];
+      movements.push({
+        id: newId("cashmove"),
+        at: nowISO(),
+        kind: kind === "out" ? "out" : "in",
+        amount: round2(toNumber(amount, 0)),
+        reason: String(reason || "").trim(),
+        by: user.id || "",
+        byName: user.displayName || user.username || ""
+      });
+      const label = kind === "out" ? "صرف" : "إيداع";
+      return this.update(session, shift.id, { movements }, { details: `حركة نقدية — ${label} ${round2(toNumber(amount, 0))} — ${String(reason || "").trim()}` });
+    }
+    async recordsFor(session) {
+      const safe = async (type) => {
+        try {
+          return await this.ctx.repos.get(type).list(session, {});
+        } catch (err) {
+          return [];
+        }
+      };
+      return { payments: await safe("payment"), sales: await safe("sale"), expenses: await safe("expense") };
+    }
+    async closeShift(session, shift, { countedCash, note, signedBy }) {
+      const records = await this.recordsFor(session);
+      const closedAt = nowISO();
+      const calc = cashExpected({ ...shift, closedAt }, records);
+      const user = session && session.user ? session.user : {};
+      return this.update(session, shift.id, {
+        status: "closed",
+        closedAt,
+        closedBy: user.id || "",
+        closedByName: user.displayName || user.username || "",
+        countedCash,
+        expectedCash: calc.expected,
+        signedBy,
+        note
+      }, { details: `إغلاق وردية — المتوقع ${calc.expected} والمعدود ${round2(toNumber(countedCash, 0))} والفرق ${round2(toNumber(countedCash, 0) - calc.expected)}` });
+    }
+  };
+  async function renderCash(ctx2, params, shell2) {
+    const session = ctx2.session;
+    const cashRepo = ctx2.repos.get("cashshift");
+    const currency = ctx2.settings ? ctx2.settings.currency : "";
+    const branches = await ctx2.repos.get("branch").list(session, { sortKey: "name", sortDir: "asc" });
+    const allowed = (() => {
+      const ids = session.user && session.user.branchIds || [];
+      if (!ids.length || hasAllBranches(session) || isBranchOpenLegacy(session)) return branches;
+      return branches.filter((b) => ids.includes(b.id));
+    })();
+    if (!allowed.length) {
+      return page({ title: "الخزنة", children: [emptyState("لا يوجد فرع متاح لحسابك — راجع المدير لربطك بفرع")] });
+    }
+    const state = { branchId: allowed[0].id };
+    const host = el("div", { class: "stack" });
+    const branchNameOf = (id) => (allowed.find((b) => b.id === id) || {}).name || "";
+    function openDialog() {
+      const builder = form({
+        fields: [
+          field({ name: "openingFloat", label: "رصيد البداية في الدرج", type: "number", value: 0, required: true, hint: "المبلغ الموجود في الدرج قبل أول عملية بيع" }),
+          field({ name: "note", label: "ملاحظة (اختياري)" })
+        ],
+        submitLabel: "فتح الوردية",
+        onCancel: () => dialog.close(),
+        onSubmit: async (values) => {
+          await cashRepo.openShift(session, { branchId: state.branchId, openingFloat: values.openingFloat, note: values.note });
+          dialog.close();
+          toast("تم فتح الوردية", "success");
+          await refresh();
+        }
+      });
+      const dialog = modal({ title: `فتح وردية — ${branchNameOf(state.branchId)}`, children: [builder.node] });
+    }
+    function movementDialog(shift) {
+      const builder = form({
+        fields: [
+          field({ name: "kind", label: "نوع الحركة", type: "select", options: CASH_MOVE_KINDS.map((k) => ({ value: k.key, label: k.label })), value: "out" }),
+          field({ name: "amount", label: "المبلغ", type: "number", value: 0, required: true }),
+          field({ name: "reason", label: "السبب", required: true, hint: "مثال: سلفة موظف، شراء مستلزمات، إيداع بنكي" })
+        ],
+        submitLabel: "تسجيل الحركة",
+        onCancel: () => dialog.close(),
+        onSubmit: async (values) => {
+          if (!(round2(toNumber(values.amount, 0)) > 0)) throw new ValidationError("المبلغ يجب أن يكون أكبر من صفر");
+          if (!String(values.reason || "").trim()) throw new ValidationError("السبب مطلوب لكل حركة نقدية");
+          await cashRepo.addMovement(session, shift, values);
+          dialog.close();
+          toast("تم تسجيل الحركة", "success");
+          await refresh();
+        }
+      });
+      const dialog = modal({ title: "حركة نقدية", children: [builder.node] });
+    }
+    function closeDialog(shift) {
+      const info = el("p", { class: "muted small", text: "جارٍ حساب المتوقع في الدرج…" });
+      const builder = form({
+        fields: [
+          field({ name: "countedCash", label: "النقد المعدود في الدرج", type: "number", value: 0, required: true }),
+          field({ name: "signedBy", label: "اسم من يُسلّم الدرج", value: session.user.displayName || session.user.username || "" }),
+          field({ name: "note", label: "ملاحظة (اختياري)" })
+        ],
+        submitLabel: "إغلاق وتوقيع",
+        onCancel: () => dialog.close(),
+        onSubmit: async (values) => {
+          const closed = await cashRepo.closeShift(session, shift, values);
+          dialog.close();
+          const diff = closed.variance === null ? 0 : closed.variance;
+          toast(diff === 0 ? "الوردية أُغلقت — الدرج مطابق تمامًا" : `الوردية أُغلقت — فرق ${money(diff, currency)}`, diff === 0 ? "success" : "warn");
+          await refresh();
+        }
+      });
+      const dialog = modal({ title: "إغلاق الوردية", children: [builder.node, info] });
+      cashRepo.recordsFor(session).then((records) => {
+        const calc = cashExpected(shift, records);
+        info.textContent = `المتوقع في الدرج الآن ${money(calc.expected, currency)} — أدخل المبلغ المعدود ليُسجَّل الفرق تلقائيًا.`;
+      }).catch(() => {
+        info.textContent = "تعذر حساب المتوقع — يمكنك الإغلاق بالمبلغ المعدود وسيُسجَّل الفرق.";
+      });
+    }
+    async function refresh() {
+      const shift = await cashRepo.openFor(session, state.branchId);
+      const all = await cashRepo.list(session, { sortKey: "openedAt", sortDir: "desc" });
+      const history = all.filter((row) => row.branchId === state.branchId && row.status === "closed").slice(0, 12);
+      const nodes = [];
+      if (allowed.length > 1) {
+        nodes.push(tabs({
+          items: allowed.map((b) => ({ key: b.id, label: b.name })),
+          active: state.branchId,
+          onSelect: (key) => { state.branchId = key; refresh(); }
+        }));
+      }
+      if (!shift) {
+        nodes.push(card({
+          title: `فتح وردية — ${branchNameOf(state.branchId)}`,
+          subtitle: "لا توجد وردية مفتوحة على هذا الفرع",
+          children: [
+            el("p", { class: "muted small", text: "الوردية تثبّت رصيد البداية، وتحسب المتوقع في الدرج من الدفعات النقدية ومبيعات المنتجات والمصروفات النقدية، ثم تسجّل الفرق عند الإغلاق مع اسم من سلّم الدرج." }),
+            btn({ label: "فتح الوردية", variant: "primary", onClick: openDialog })
+          ]
+        }));
+      } else {
+        const records = await cashRepo.recordsFor(session);
+        const calc = cashExpected(shift, records);
+        const movements = Array.isArray(shift.movements) ? shift.movements.slice().reverse() : [];
+        nodes.push(el("div", { class: "grid cols-2" }, [
+          statCard({ label: "رصيد البداية", value: money(calc.opening, currency) }),
+          statCard({ label: "المتوقع الآن", value: money(calc.expected, currency), tone: "success", hint: "ما يجب أن يكون في الدرج" }),
+          statCard({ label: "نقد داخل", value: money(calc.cashIn, currency), hint: `دفعات ${money(calc.paymentsIn, currency)} · مبيعات ${money(calc.salesIn, currency)}` }),
+          statCard({ label: "نقد خارج", value: money(calc.cashOut, currency), tone: "warn", hint: `مصروفات ${money(calc.expensesOut, currency)} · حركات ${money(calc.movesOut, currency)}` })
+        ]));
+        nodes.push(card({
+          title: "الوردية المفتوحة",
+          subtitle: `بدأت ${dateTimeText(shift.openedAt)} — ${shift.openedByName || "—"}`,
+          children: [
+            el("div", { class: "row-actions" }, [
+              btn({ label: "حركة نقدية", onClick: () => movementDialog(shift) }),
+              btn({ label: "إغلاق الوردية", variant: "primary", onClick: () => closeDialog(shift) })
+            ]),
+            movements.length ? table({
+              columns: [
+                { key: "at", label: "الوقت", render: (r) => dateTimeText(r.at) },
+                { key: "kind", label: "النوع", render: (r) => badge(r.kind === "out" ? "صرف" : "إيداع", r.kind === "out" ? "warn" : "success") },
+                { key: "amount", label: "المبلغ", align: "end", render: (r) => money(r.amount, currency) },
+                { key: "reason", label: "السبب" },
+                { key: "byName", label: "سجّلها" }
+              ],
+              rows: movements
+            }) : el("p", { class: "muted small", text: "لا حركات نقدية يدوية في هذه الوردية." })
+          ]
+        }));
+      }
+      nodes.push(card({
+        title: "ورديات مغلقة",
+        subtitle: "المتوقع مقابل المعدود والفرق لكل وردية",
+        children: history.length ? [table({
+          columns: [
+            { key: "closedAt", label: "أُغلقت", render: (r) => dateTimeText(r.closedAt) },
+            { key: "openedByName", label: "فتحها" },
+            { key: "expectedCash", label: "المتوقع", align: "end", render: (r) => money(r.expectedCash, currency) },
+            { key: "countedCash", label: "المعدود", align: "end", render: (r) => money(r.countedCash, currency) },
+            { key: "variance", label: "الفرق", align: "end", render: (r) => badge(money(r.variance || 0, currency), (r.variance || 0) === 0 ? "success" : "danger") },
+            { key: "signedBy", label: "سلّمها" }
+          ],
+          rows: history
+        })] : [el("p", { class: "muted small", text: "لا ورديات مغلقة بعد." })]
+      }));
+      host.replaceChildren(...nodes);
+    }
+    await refresh();
+    return page({
+      title: "الخزنة",
+      subtitle: "وردية نقدية لكل فرع: رصيد البداية، الحركات، والإغلاق بالفرق",
+      actions: [
+        can(session, "cash.open") ? btn({ label: "وردية جديدة", variant: "ghost", onClick: openDialog }) : null
+      ].filter(Boolean),
+      children: [host]
+    });
+  }
+  var module_cash = {
+    id: "cash",
+    title: "الخزنة",
+    icon: "💰",
+    order: 65,
+    nav: [{ path: "cash", label: "الخزنة", shortLabel: "الخزنة", icon: "💰", permission: "cash.view", primary: true }],
+    routes: [{ path: "cash", title: "الخزنة", render: renderCash }],
+    register(ctx2) {
+      ctx2.repos.register("cashshift", new CashRepository(ctx2));
+      ctx2.services.cash = { expected: cashExpected, MOVE_KINDS: CASH_MOVE_KINDS };
     }
   };
 
@@ -12158,7 +12588,7 @@ var module_default5 = {
   };
 
   // ../energy-gym/js/app.js
-  var MODULES = [module_default, module_default2, module_default3, module_default4, module_default5, module_default6, module_default7, module_default8, module_default9, module_default10, module_my, module_custom];
+  var MODULES = [module_default, module_default2, module_default3, module_default4, module_default5, module_default6, module_default7, module_default8, module_cash, module_default9, module_default10, module_my, module_custom];
   var SESSION_KEY = "energygym.session";
   var SESSION_TTL_HOURS = 12;
   var ctx = null;
