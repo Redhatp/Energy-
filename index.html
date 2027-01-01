@@ -1007,7 +1007,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   // ../energy-gym/js/core/util.js
   /** رقم إصدار التطبيق — مصدر واحد. يجب أن يطابق CACHE_VERSION في sw.js (v + الرقم). */
-  var APP_VERSION = "1.5.0";
+  var APP_VERSION = "1.6.0";
   function nowISO() {
     return (/* @__PURE__ */ new Date()).toISOString();
   }
@@ -1602,6 +1602,93 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
    */
   function isDeveloperSurface(ctx2) {
     return !!(ctx2 && ctx2.session && isSuperAdmin(ctx2.session));
+  }
+
+  // ------------------------------------------------------------------ حساب المطوّر
+  /**
+   * حساب المطوّر يُعرَّف بـ Firebase Auth UID (ثابت لا يتغيّر بإعادة التثبيت ولا
+   * بالمزامنة، ولا يمكن انتحاله من داخل التطبيق)، ويُخزَّن أيضًا كعلامة على السجل
+   * (isDeveloper) حتى يُعرف الحساب بلا إنترنت وعلى الأجهزة التي لم تسجّل دخولًا سحابيًا.
+   * العلامة مشتقة من الـUID: التطبيق يضعها تلقائيًا عند تثبيت مطابقة الـUID.
+   */
+  var DEVELOPER_AUTH_UID = "4LxXDqf8xaUF39Ey8QyxC1nyZGm2";
+  function isDeveloperRecord(record) {
+    if (!record) return false;
+    return record.isDeveloper === true || String(record.devAuthUid || "") === DEVELOPER_AUTH_UID;
+  }
+  /**
+   * يثبّت علامة المطوّر على سجل الحساب المطابق للـUID المسجّل في السحابة.
+   * لا يفعل شيئًا إن لم تكن السحابة مسجّلة أو كان الـUID مختلفًا.
+   */
+  async function stampDeveloperAccount(ctx2) {
+    const cloud = ctx2 && ctx2.cloud;
+    const state = cloud && cloud.auth ? cloud.auth.state : null;
+    if (!state || !state.uid || String(state.uid) !== DEVELOPER_AUTH_UID) return false;
+    const rows = (await ctx2.storage.getAll("user")).filter((row) => !row.deleted);
+    const handle = String(state.username || "").trim().toLowerCase();
+    const sessionId = ctx2.session && ctx2.session.user ? ctx2.session.user.id : "";
+    const sameHandle = (row) => !handle || String(row.username || "").trim().toLowerCase() === handle;
+    // لا تُثبَّت العلامة إلا على السجل الذي يطابق اسم الحساب المسجّل في السحابة:
+    // جهاز فيه سجل باسم آخر لا يُوسم، حتى لا يصبح حساب شخص آخر حساب مطوّر.
+    const target = rows.find((row) => handle && String(row.username || "").trim().toLowerCase() === handle)
+      || rows.find((row) => row.id === sessionId && sameHandle(row))
+      || null;
+    if (!target) return false;
+    if (target.isDeveloper === true && String(target.devAuthUid || "") === DEVELOPER_AUTH_UID) return false;
+    const next = { ...target, isDeveloper: true, devAuthUid: DEVELOPER_AUTH_UID, updatedAt: nowISO(), syncState: "pending" };
+    await ctx2.storage.put("user", next);
+    if (ctx2.session && ctx2.session.user && ctx2.session.user.id === next.id) {
+      ctx2.session.user = { ...ctx2.session.user, isDeveloper: true, devAuthUid: DEVELOPER_AUTH_UID };
+    }
+    if (ctx2.audit) {
+      await ctx2.audit.record(ctx2.session, {
+        action: "update",
+        entityType: "user",
+        entityId: next.id,
+        entityLabel: next.username,
+        details: "تثبيت علامة حساب المطوّر من Firebase Auth UID"
+      });
+    }
+    return true;
+  }
+  /**
+   * إزالة الحسابات المكررة: تُبقي سجل الجلسة الحالية دائمًا (لا يمكن أن يُقفل صاحبها)،
+   * وتضع الباقي كشواهد محذوفة بتاريخ أحدث حتى يسري الحذف على بقية الأجهزة عند المزامنة.
+   */
+  async function dedupeUserRecords(storage, keepId, audit = null, session = null) {
+    if (!keepId) return { removed: 0, ids: [] };
+    const rows = (await storage.getAll("user")).filter((row) => !row.deleted);
+    const keep = rows.find((row) => row.id === keepId);
+    if (!keep) return { removed: 0, ids: [] };
+    const handle = String(keep.username || "").trim().toLowerCase();
+    if (!handle) return { removed: 0, ids: [] };
+    const orphans = rows.filter((row) => row.id !== keep.id && String(row.username || "").trim().toLowerCase() === handle);
+    const now = nowISO();
+    const ids = [];
+    for (const orphan of orphans) {
+      await storage.put("user", { ...orphan, deleted: true, deletedAt: now, updatedAt: now, mergedInto: keep.id, syncState: "pending" });
+      ids.push(orphan.id);
+      if (audit) {
+        await audit.record(session, {
+          action: "update",
+          entityType: "user",
+          entityId: orphan.id,
+          entityLabel: orphan.username,
+          details: `حساب مكرر أُزيل بعد الدمج في ${keep.id}`
+        });
+      }
+    }
+    return { removed: ids.length, ids };
+  }
+  /** معرّف ثابت لأي حساب يُنشأ من أول دخول: نفس الحساب = نفس المعرّف على كل جهاز */
+  function stableUserId(gymId, username) {
+    const input = `${String(gymId || "")}:${String(username || "").trim().toLowerCase()}`;
+    let hash = 2166136261;
+    for (let i = 0; i < input.length; i += 1) {
+      hash ^= input.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return `user_${(hash >>> 0).toString(36)}${input.length.toString(36)}`;
   }
 
   /**
@@ -5112,7 +5199,9 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
         }
       }
       const stored = {
-        id: existingId || newId("user"),
+        // معرّف ثابت مشتق من السلسلة واسم الحساب: جهازان يدخلان بنفس الحساب
+        // يُنشئان نفس المعرّف، فتندمج النسختان بدل أن تتراكم نسخة ثانية.
+        id: existingId || stableUserId(gymId, username),
         type: "user",
         username: String(username).trim(),
         displayName: String(membership.displayName || "").trim() || String(username).trim(),
@@ -9998,7 +10087,10 @@ var module_default5 = {
     async listSafe(session) {
       const rows = await this.list(session, { sortKey: "username", sortDir: "asc" });
       const visible = [];
+      const ownId = session && session.user ? session.user.id : "";
       for (const row of rows) {
+        // حساب المطوّر لا يظهر لأي حساب آخر — يظهر لصاحبه فقط
+        if (row.id !== ownId && isDeveloperRecord(row)) continue;
         if (!isSuperAdmin(session) && await this.isDeveloperAccount(row)) continue;
         visible.push(this.sanitize(row));
       }
@@ -10691,10 +10783,16 @@ var module_default5 = {
     const session = ctx2.session;
     const developer = isDeveloperSurface(ctx2);
     const cloudService = ctx2.cloud;
+    // لوحة المطوّر: لحساب وسم كمطوّر، أو لحساب سجّل دخوله بالـUID المطابق للمطوّر.
+    // لا تُفتح لمجرد أن الحساب سوبر أدمن: المدير العام لا يراها.
+    const devUidMatch = !!(cloudService && cloudService.auth && cloudService.auth.state
+      && String(cloudService.auth.state.uid || "") === DEVELOPER_AUTH_UID);
+    const developerPanel = isDeveloperRecord(session.user) || (developer && devUidMatch);
     const cloudSignedIn = !!(cloudService && cloudService.auth && typeof cloudService.auth.isSignedIn === "function" && cloudService.auth.isSignedIn());
     const canManualSync = can(session, "sync.manual");
     const allowedTabs = [
       ...(developer ? ["account", "sync", "backup", "customers", "about"] : ["account", "customers"]),
+      ...(developerPanel ? ["dev"] : []),
       ...(canManualSync ? ["manual"] : [])
     ];
     const tab = allowedTabs.includes(params[0]) ? params[0] : "general";
@@ -11552,7 +11650,115 @@ var module_default5 = {
         resultHost
       );
     }
-    const renderers = { general: renderGeneral, account: renderAccount, sync: renderSync, backup: renderBackup, customers: renderCustomers, about: renderAbout, manual: renderManual };
+    /**
+     * لوحة المطوّر: هوية الحساب وربطه بـ Firebase Auth، ونشر إعدادات التطبيق
+     * من داخل التطبيق بدل الدخول إلى وحدة تحكم Firebase.
+     */
+    async function renderDeveloper() {
+      const cloudService = ctx2.cloud;
+      const authState = cloudService && cloudService.auth ? cloudService.auth.state : null;
+      const signedIn = !!(cloudService && cloudService.auth && typeof cloudService.auth.isSignedIn === "function" && cloudService.auth.isSignedIn());
+      const uid = signedIn && authState ? String(authState.uid || "") : "";
+      const matches = !!uid && uid === DEVELOPER_AUTH_UID;
+      const marked = isDeveloperRecord(session.user);
+      const recordId = session.user ? session.user.id : "";
+      const identityCard = card({
+        title: "حساب المطوّر",
+        subtitle: marked ? "هذا الحساب مميّز كمطوّر ومخفي عن كل الحسابات الأخرى" : "هذا الحساب غير مميّز كمطوّر بعد",
+        children: [
+          el("div", { class: "grid cols-2" }, [
+            kv("معرّف الحساب المحلي", recordId || "—"),
+            kv("حالة الإخفاء", marked ? "مخفي عن بقية الحسابات" : "ظاهر في قائمة الموظفين"),
+            kv("UID المسجّل في السحابة", uid || "غير مسجل في السحابة"),
+            kv("مطابق لمعرّف المطوّر", matches ? "نعم" : "لا")
+          ]),
+          el("p", { class: "muted small", text: marked
+            ? "سجلك لا يظهر في شاشة الموظفين لأي حساب آخر، ولا يمكن حذفه أو تعديله من حساب غيرك."
+            : "لتثبيت العلامة: سجّل الدخول إلى السحابة بهذا الحساب، أو اضغط الزر أدناه لتمييز السجل الحالي مباشرة." }),
+          el("div", { class: "row-actions" }, [
+            marked ? null : btn({ label: "تمييز هذا الحساب كمطوّر", variant: "primary small", onClick: async () => {
+              const rows = await ctx2.storage.getAll("user");
+              const target = rows.find((row) => row.id === recordId && !row.deleted);
+              if (!target) { toast("تعذر إيجاد سجلك", "danger"); return; }
+              await ctx2.storage.put("user", { ...target, isDeveloper: true, devAuthUid: DEVELOPER_AUTH_UID, updatedAt: nowISO(), syncState: "pending" });
+              ctx2.session.user = { ...ctx2.session.user, isDeveloper: true, devAuthUid: DEVELOPER_AUTH_UID };
+              toast("تم تمييز الحساب كمطوّر — أصبح مخفيًا عن بقية الحسابات", "success");
+              shell2.refresh();
+            } }),
+            btn({ label: "تحديث من السحابة", variant: "ghost small", onClick: async () => {
+              const changed = await stampDeveloperAccount(ctx2);
+              toast(changed ? "تم تثبيت العلامة من الـUID" : "لا تغيير: الـUID المسجّل لا يطابق معرّف المطوّر", changed ? "success" : "warn");
+              shell2.refresh();
+            } })
+          ])
+        ]
+      });
+
+      const current = ctx2.appConfig || defaultAppConfig();
+      const draft = { ...current, configVersion: Math.max(1, Number(current.configVersion || 0) + 1) };
+      delete draft.source;
+      const editor = el("textarea", {
+        class: "input",
+        rows: 18,
+        style: { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", direction: "ltr", unicodeBidi: "plaintext", minHeight: "320px", whiteSpace: "pre" }
+      });
+      editor.value = JSON.stringify(draft, null, 2);
+      const result = el("p", { class: "muted small", text: "النشر يكتب مستند appConfig/global في Firestore. لا يُنفَّذ أي كود من هذا النص: الأقسام المخصصة تُقرأ كقالب info_cards فقط." });
+      const publish = btn({ label: "نشر الإعدادات", variant: "primary", onClick: async () => {
+        let parsed = null;
+        try {
+          parsed = JSON.parse(editor.value);
+        } catch (err) {
+          result.className = "form-error";
+          result.textContent = "JSON غير صالح: " + err.message;
+          return;
+        }
+        const normalized = normalizeAppConfig(parsed);
+        if (!normalized) {
+          result.className = "form-error";
+          result.textContent = "الإعدادات غير صالحة: يلزم configVersion رقم 1 أو أعلى، وشكل صحيح.";
+          return;
+        }
+        if (!signedIn) {
+          result.className = "form-error";
+          result.textContent = "سجّل الدخول إلى السحابة أولًا من تبويب المزامنة.";
+          return;
+        }
+        publish.disabled = true;
+        try {
+          const token = await cloudService.auth.ensureToken();
+          const payload = { ...parsed, updatedAt: new Date().toISOString() };
+          delete payload.source;
+          await cloudService.rest.patchDoc(APP_CONFIG_DOC, fsEncodeFields(payload), token);
+          await saveCachedAppConfig(ctx2.storage, normalized);
+          ctx2.appConfig = normalized;
+          result.className = "muted small";
+          result.textContent = `تم النشر: النسخة ${normalized.configVersion}. تصل إلى الأجهزة عند فتح التطبيق أو ضغط زر المزامنة.`;
+          toast("تم نشر إعدادات التطبيق", "success");
+        } catch (err) {
+          result.className = "form-error";
+          const message = err && err.message ? err.message : String(err);
+          result.textContent = /403|PERMISSION|denied/i.test(message)
+            ? "رفضت قواعد Firestore الكتابة: هذا الحساب ليس حساب المطوّر المسجّل في القواعد، أو لم يُنشر مستند الإعدادات بعد."
+            : "تعذر النشر: " + message;
+        } finally {
+          publish.disabled = false;
+        }
+      } });
+      const editorCard = card({
+        title: "إعدادات التطبيق عن بعد",
+        subtitle: `النسخة العاملة الآن: ${current.configVersion || 0} — النسخة في المحرر: ${draft.configVersion}`,
+        children: [
+          el("p", { class: "muted small", text: "الشاشات: enabled و order و label و plans لكل وحدة. الصيانة والإعلان والحدود والأقسام المخصصة كلها من هنا. أي خطأ في الشكل يجعل التطبيقات تتجاهل الوثيقة وتعمل بكل الشاشات." }),
+          editor,
+          result,
+          el("div", { class: "row-actions" }, [publish])
+        ]
+      });
+      host.replaceChildren(identityCard, editorCard);
+    }
+
+    const renderers = { general: renderGeneral, account: renderAccount, sync: renderSync, backup: renderBackup, customers: renderCustomers, about: renderAbout, manual: renderManual, dev: renderDeveloper };
     await renderers[tab]();
     const tabItems = [
       { key: "general", label: "عام" },
@@ -11561,6 +11767,7 @@ var module_default5 = {
       developer ? { key: "backup", label: "نسخ واستيراد" } : null,
       can(session, "customer.export") ? { key: "customers", label: "تصدير العملاء" } : null,
       canManualSync ? { key: "manual", label: "المزامنة اليدوية" } : null,
+      developerPanel ? { key: "dev", label: "المطوّر" } : null,
       developer ? { key: "about", label: "حول" } : null
     ].filter(Boolean);
     return page({
@@ -12018,6 +12225,22 @@ var module_default5 = {
     };
     startPolling();
     shell.start();
+    // علامة المطوّر ثم إزالة أي نسخة مكررة من حساب الجلسة الحالية (يبقى سجل الجلسة دائمًا)
+    (async () => {
+      try {
+        const stamped = await stampDeveloperAccount(ctx);
+        if (stamped && shell) shell.refresh();
+      } catch (err) {
+      }
+      try {
+        const dedupe = await dedupeUserRecords(ctx.storage, ctx.session && ctx.session.user ? ctx.session.user.id : "", ctx.audit, ctx.session);
+        if (dedupe.removed && shell) {
+          toast(`تم دمج ${dedupe.removed} نسخة مكررة من حسابك`, "default");
+          shell.refresh();
+        }
+      } catch (err) {
+      }
+    })();
     if (ctx.licenseState && ctx.licenseState.blocked) showLicensePaywall(ctx, shell);
     // قراءة واحدة للترخيص عند فتح التطبيق: تُصحّح التجربة المحلية أو تُبطل الاشتراك
     // قراءة واحدة لإعدادات التطبيق عند الفتح: لا تُطبَّق إلا نسخة أحدث من المحفوظة
