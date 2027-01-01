@@ -1007,7 +1007,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   // ../energy-gym/js/core/util.js
   /** رقم إصدار التطبيق — مصدر واحد. يجب أن يطابق CACHE_VERSION في sw.js (v + الرقم). */
-  var APP_VERSION = "1.8.0";
+  var APP_VERSION = "1.8.1";
   function nowISO() {
     return (/* @__PURE__ */ new Date()).toISOString();
   }
@@ -8673,6 +8673,9 @@ var module_default5 = {
       if (!out.qtyBase) throw Object.assign(new Error("الكمية مطلوبة"), { field: "qtyBase" });
       out.unitPrice = round2(toNumber(out.unitPrice, 0));
       out.total = round2(out.unitPrice * out.qtyBase);
+      // الافتراضي نقدي حتى لا يتغيّر شيء على من لا يلمس الحقل
+      const method = String(out.method || "cash");
+      out.method = PAYMENT_METHODS.some((m) => m.key === method) ? method : "cash";
       out.at = out.at ? new Date(out.at).toISOString() : nowISO();
       out.note = String(out.note || "").trim();
       return out;
@@ -8802,7 +8805,7 @@ var module_default5 = {
       super(ctx2, "sale");
     }
     /** بيع: يخصم من مخزون الفرع ويحفظ سعر الشراء لحظة البيع */
-    async sell(session, { itemId, branchId, qty, unit = "base", unitPrice, at, playerId = null, note = "" }) {
+    async sell(session, { itemId, branchId, qty, unit = "base", unitPrice, at, playerId = null, note = "", method = "cash" }) {
       const itemRepo = this.ctx.repos.get("item");
       const item = await itemRepo.rawGet(itemId);
       if (!item) throw new ValidationError("الصنف غير موجود", "itemId");
@@ -8827,7 +8830,8 @@ var module_default5 = {
         cost: round2(toNumber(item.purchasePrice, 0) * qtyBase),
         at: at || nowISO(),
         playerId: playerId || null,
-        note
+        note,
+        method
       });
       const stockByBranch = { ...item.stockByBranch || {}, [branch.id]: Math.max(0, available - qtyBase) };
       await itemRepo.update(session, item.id, { stockByBranch }, { details: `بيع ${qtyBase} — ${branch.name}` });
@@ -9030,8 +9034,16 @@ var module_default5 = {
       };
       itemField.input.addEventListener("change", updateHint);
       updateHint();
+      const methodField = field({
+        name: "method",
+        label: "طريقة الدفع",
+        type: "select",
+        options: PAYMENT_METHODS.map((m) => ({ value: m.key, label: m.label })),
+        value: "cash",
+        hint: "النقدي وحده يدخل الخزنة؛ البطاقة والمحفظة تُسجَّل في الإيراد ولا تُحسب في الدرج."
+      });
       const builder = form({
-        fields: [branchField, itemField, qtyField, unitField, priceField, dateField],
+        fields: [branchField, itemField, qtyField, unitField, priceField, methodField, dateField],
         submitLabel: "تسجيل البيع",
         onCancel: () => dialog.close(),
         onSubmit: async (values) => {
@@ -9090,6 +9102,7 @@ var module_default5 = {
       { key: "qtyBase", label: "الكمية", render: (row) => `${row.qtyBase}` },
       { key: "unitPrice", label: "سعر الوحدة", align: "end", render: (row) => money(row.unitPrice, currency) },
       { key: "total", label: "الإجمالي", align: "end", render: (row) => money(row.total, currency) },
+      { key: "method", label: "الدفع", render: (row) => badge(paymentMethodLabel(row.method), String(row.method || "cash") === "cash" ? "success" : "default") },
       {
         key: "margin",
         label: "الهامش",
@@ -10075,6 +10088,16 @@ var module_default5 = {
   };
 
   // ../energy-gym/js/modules/cash/repository.js
+  /** طرق الدفع: النقد وحده يدخل الدرج؛ البطاقة والمحفظة تُسجَّل ولا تُحسب نقدًا */
+  var PAYMENT_METHODS = [
+    { key: "cash", label: "نقدي" },
+    { key: "card", label: "بطاقة" },
+    { key: "wallet", label: "محفظة إلكترونية" }
+  ];
+  function paymentMethodLabel(key) {
+    const found = PAYMENT_METHODS.find((m) => m.key === String(key || "cash"));
+    return found ? found.label : "نقدي";
+  }
   var CASH_MOVE_KINDS = [
     { key: "in", label: "إيداع في الدرج" },
     { key: "out", label: "صرف من الدرج" }
@@ -10098,7 +10121,9 @@ var module_default5 = {
     const isCash = (row) => !row.method || row.method === "cash";
     const sum = (list, fn) => round2((list || []).reduce((a, row) => a + (Number(fn(row)) || 0), 0));
     const paymentsIn = sum((records.payments || []).filter((r) => !r.deleted && sameBranch(r) && inWindow(r) && isCash(r)), (r) => r.amount);
-    const salesIn = sum((records.sales || []).filter((r) => !r.deleted && sameBranch(r) && inWindow(r)), (r) => r.total);
+    // بيع البطاقة أو المحفظة لا يزيد نقد الدرج — يُسجَّل في الإيراد فقط
+    const salesIn = sum((records.sales || []).filter((r) => !r.deleted && sameBranch(r) && inWindow(r) && isCash(r)), (r) => r.total);
+    const salesNonCash = sum((records.sales || []).filter((r) => !r.deleted && sameBranch(r) && inWindow(r) && !isCash(r)), (r) => r.total);
     const expensesOut = sum((records.expenses || []).filter((r) => !r.deleted && sameBranch(r) && inWindow(r) && isCash(r)), (r) => r.amount);
     const movements = Array.isArray(shift && shift.movements) ? shift.movements : [];
     const movesIn = sum(movements.filter((m) => m.kind === "in"), (m) => m.amount);
@@ -10108,6 +10133,7 @@ var module_default5 = {
       opening,
       paymentsIn,
       salesIn,
+      salesNonCash,
       expensesOut,
       movesIn,
       movesOut,
@@ -10323,7 +10349,8 @@ var module_default5 = {
           statCard({ label: "رصيد البداية", value: money(calc.opening, currency) }),
           statCard({ label: "المتوقع الآن", value: money(calc.expected, currency), tone: "success", hint: "ما يجب أن يكون في الدرج" }),
           statCard({ label: "نقد داخل", value: money(calc.cashIn, currency), hint: `دفعات ${money(calc.paymentsIn, currency)} · مبيعات ${money(calc.salesIn, currency)}` }),
-          statCard({ label: "نقد خارج", value: money(calc.cashOut, currency), tone: "warn", hint: `مصروفات ${money(calc.expensesOut, currency)} · حركات ${money(calc.movesOut, currency)}` })
+          statCard({ label: "نقد خارج", value: money(calc.cashOut, currency), tone: "warn", hint: `مصروفات ${money(calc.expensesOut, currency)} · حركات ${money(calc.movesOut, currency)}` }),
+          statCard({ label: "مبيعات غير نقدية", value: money(calc.salesNonCash || 0, currency), hint: "بطاقة أو محفظة — لا تدخل الدرج" })
         ]));
         nodes.push(card({
           title: "الوردية المفتوحة",
