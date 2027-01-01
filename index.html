@@ -733,6 +733,25 @@ textarea.input { resize: vertical; }
   border-color: var(--accent);
 }
 a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.license-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 10px 0 0; padding: 10px 12px; border-radius: 12px;
+  background: #3b2a0a; border: 1px solid #7c5a12; color: #fde9b8; font-size: 0.9rem;
+}
+.license-banner .btn { white-space: nowrap; }
+.license-paywall {
+  position: fixed; inset: 0; z-index: 400; display: flex; align-items: center; justify-content: center;
+  background: rgba(4, 8, 16, 0.92); padding: 18px; overflow: auto;
+}
+.license-paywall .paywall-card {
+  width: 100%; max-width: 460px; background: var(--card); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow);
+}
+.license-paywall h2 { margin: 0 0 6px; }
+.license-paywall .paywall-rows { display: grid; gap: 6px; margin: 14px 0; }
+.license-paywall .paywall-rows .row { display: flex; justify-content: space-between; gap: 10px; font-size: 0.9rem; }
+.license-paywall .paywall-rows .row span:first-child { color: var(--muted); }
+.license-paywall .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; direction: ltr; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.001ms !important;
@@ -988,7 +1007,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   // ../energy-gym/js/core/util.js
   /** رقم إصدار التطبيق — مصدر واحد. يجب أن يطابق CACHE_VERSION في sw.js (v + الرقم). */
-  var APP_VERSION = "1.3.0";
+  var APP_VERSION = "1.4.0";
   function nowISO() {
     return (/* @__PURE__ */ new Date()).toISOString();
   }
@@ -3432,6 +3451,14 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       const permission = this.permissions[action];
       requirePermission(session, permission);
       if (this.entity.systemOnly) requireSuperAdmin(session, permission);
+      // وضع القراءة فقط بعد انتهاء الترخيص: لا إضافة ولا تعديل ولا حذف، والقراءة والتصدير مفتوحان
+      const state = this.ctx && this.ctx.licenseState;
+      if (state && state.blocked) {
+        throw new PermissionError(
+          "license",
+          "انتهى اشتراك التطبيق — التطبيق في وضع القراءة فقط. بياناتك سليمة ومحفوظة، وبمجرد التجديد يعود كل شيء كما هو."
+        );
+      }
       return permission;
     }
     async _persist(session, record, action, details, extra = {}) {
@@ -3727,6 +3754,20 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     await ctx2.cloud.init();
     ctx2.migration = await runMigrations(adapter, ctx2);
     ctx2.schemaVersion = await getSchemaVersion(adapter);
+    ctx2.license = null;
+    ctx2.licenseState = licenseState(null);
+    ctx2.loadLicense = async () => {
+      ctx2.license = await ensureLicense(adapter);
+      ctx2.licenseState = licenseState(ctx2.license);
+      return ctx2.licenseState;
+    };
+    ctx2.refreshLicense = async (options = {}) => {
+      const result = await refreshLicenseFromCloud(ctx2, options);
+      ctx2.license = await readLicense(adapter);
+      ctx2.licenseState = licenseState(ctx2.license);
+      if (events) await events.emit("license.changed", { state: ctx2.licenseState, result });
+      return result;
+    };
     ctx2.setSession = (session) => {
       ctx2.session = session;
       return session;
@@ -3749,6 +3790,188 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     };
     ctx2.createMemoryContext = async () => createContext({ storage: new MemoryStorageAdapter(), deviceId: ctx2.deviceId, provider });
     return ctx2;
+  }
+
+  // ../energy-gym/js/core/license.js
+  // =====================================================================
+  // الترخيص والفترة التجريبية — بلا سيرفر وبلا Cloud Functions.
+  //   • مستند الترخيص: gyms/{gymId}/meta/license — يقرأه التطبيق ولا يكتبه أبدًا.
+  //   • التفعيل والتجديد من جهة المطوّر فقط (Firebase Console أو حسابه)، وليس من التطبيق،
+  //     حتى لا يستطيع صاحب الجيم تمديد اشتراكه لنفسه من أدوات المتصفح.
+  //   • نسخة محلية في IndexedDB تعمل بلا إنترنت، وأول تشغيل يبدأ تجربة 30 يومًا محليًا
+  //     تصحّحها أول قراءة سحابية ناجحة.
+  //   • تفشل مفتوحة: أي ترخيص ناقص أو غير مقروء = نشط. خطأ في الترخيص يجب ألا يوقف جيمًا.
+  // =====================================================================
+  var LICENSE_META_KEY = "license";
+  var LICENSE_TRIAL_DAYS = 30;
+  var LICENSE_GRACE_DAYS = 3;
+  var LICENSE_WARN_DAYS = 7;
+  var LICENSE_DAY_MS = 864e5;
+  var LICENSE_CLOCK_TOLERANCE_MS = 24 * 36e5;
+  function licenseDate(value) {
+    const ms = Date.parse(String(value || ""));
+    return Number.isFinite(ms) ? ms : null;
+  }
+  /**
+   * الحالة الفعلية للترخيص.
+   * activeUntil = paidEndsAt أو trialEndsAt (و lifetime = بلا نهاية).
+   * suspended = موقوف فورًا، وما بعد الانتهاء بفترة السماح = منتهٍ (قراءة فقط).
+   */
+  function licenseState(license, nowMs = Date.now()) {
+    const base = {
+      status: "active",
+      plan: "trial",
+      daysLeft: null,
+      activeUntil: null,
+      blocked: false,
+      grace: false,
+      trial: false,
+      source: "none",
+      gymId: "",
+      supportContact: "",
+      clockSkew: false
+    };
+    if (!license || typeof license !== "object") return base;
+    const state = { ...base };
+    state.plan = String(license.plan || "trial");
+    state.trial = state.plan === "trial";
+    state.source = String(license.source || "cloud");
+    state.gymId = String(license.gymId || "");
+    state.supportContact = String(license.supportContact || "");
+    const status = String(license.status || "active");
+    if (status === "suspended") {
+      state.status = "suspended";
+      state.blocked = true;
+      state.activeUntil = licenseDate(license.paidEndsAt) || licenseDate(license.trialEndsAt);
+      return state;
+    }
+    if (state.plan === "lifetime") {
+      state.status = "active";
+      state.activeUntil = null;
+      return state;
+    }
+    const paid = licenseDate(license.paidEndsAt);
+    const trial = licenseDate(license.trialEndsAt);
+    const activeUntil = paid || trial;
+    if (!activeUntil) {
+      // لا تاريخ صالح: لا نحجب التطبيق أبدًا بسبب ترخيص غير مكتمل
+      state.status = "active";
+      return state;
+    }
+    state.activeUntil = activeUntil;
+    const graceDays = Number.isFinite(Number(license.graceDays)) ? Number(license.graceDays) : LICENSE_GRACE_DAYS;
+    const graceMs = Math.max(0, graceDays) * LICENSE_DAY_MS;
+    state.daysLeft = Math.ceil((activeUntil - nowMs) / LICENSE_DAY_MS);
+    const seen = licenseDate(license.maxSeenAt);
+    state.clockSkew = !!(seen && nowMs < seen - LICENSE_CLOCK_TOLERANCE_MS);
+    if (nowMs <= activeUntil) {
+      state.status = state.trial ? "trial" : "active";
+      return state;
+    }
+    if (nowMs <= activeUntil + graceMs) {
+      state.status = "grace";
+      state.grace = true;
+      state.daysLeft = 0;
+      return state;
+    }
+    state.status = "expired";
+    state.blocked = true;
+    return state;
+  }
+  function licenseStatusLabel(state) {
+    const s = state && state.status;
+    if (s === "suspended") return "موقوف";
+    if (s === "expired") return "منتهي";
+    if (s === "grace") return "فترة سماح";
+    if (s === "trial") return "نسخة تجريبية";
+    return "نشط";
+  }
+  async function readLicense(storage) {
+    try {
+      const row = await storage.getMeta(LICENSE_META_KEY, null);
+      return row && typeof row === "object" ? row : null;
+    } catch (err) {
+      return null;
+    }
+  }
+  /**
+   * يضمن وجود ترخيص محلي. أول تشغيل يبدأ تجربة 30 يومًا على هذا الجهاز، ويُحدَّث
+   * maxSeenAt في كل تشغيل (حماية مبدئية من إرجاع ساعة الجهاز إلى الوراء).
+   */
+  async function ensureLicense(storage, nowMs = Date.now()) {
+    const existing = await readLicense(storage);
+    if (!existing) {
+      const start = new Date(nowMs).toISOString();
+      const fresh = {
+        plan: "trial",
+        status: "active",
+        trialStartedAt: start,
+        trialEndsAt: new Date(nowMs + LICENSE_TRIAL_DAYS * LICENSE_DAY_MS).toISOString(),
+        paidEndsAt: null,
+        graceDays: LICENSE_GRACE_DAYS,
+        maxSeenAt: start,
+        lastVerifiedAt: null,
+        source: "local",
+        updatedAt: start
+      };
+      await storage.setMeta(LICENSE_META_KEY, fresh);
+      return fresh;
+    }
+    const seen = licenseDate(existing.maxSeenAt) || 0;
+    if (nowMs > seen) {
+      const next = { ...existing, maxSeenAt: new Date(nowMs).toISOString() };
+      await storage.setMeta(LICENSE_META_KEY, next);
+      return next;
+    }
+    return existing;
+  }
+  /** يدمج مستند الترخيص السحابي فوق المحلي: السحابة مرجع التواريخ، والمحلي مرجع maxSeenAt */
+  async function applyRemoteLicense(storage, remote, nowMs = Date.now()) {
+    const local = (await readLicense(storage)) || {};
+    const merged = {
+      ...local,
+      plan: String(remote.plan || local.plan || "trial"),
+      status: String(remote.status || local.status || "active"),
+      trialStartedAt: remote.trialStartedAt || local.trialStartedAt || null,
+      trialEndsAt: remote.trialEndsAt || local.trialEndsAt || null,
+      paidEndsAt: remote.paidEndsAt || null,
+      graceDays: Number.isFinite(Number(remote.graceDays)) ? Number(remote.graceDays) : (local.graceDays || LICENSE_GRACE_DAYS),
+      supportContact: String(remote.supportContact || local.supportContact || ""),
+      gymId: String(remote.gymId || local.gymId || ""),
+      source: "cloud",
+      lastVerifiedAt: new Date(nowMs).toISOString(),
+      maxSeenAt: new Date(Math.max(licenseDate(local.maxSeenAt) || 0, nowMs)).toISOString(),
+      updatedAt: new Date(nowMs).toISOString()
+    };
+    await storage.setMeta(LICENSE_META_KEY, merged);
+    return merged;
+  }
+  /** قراءة واحدة فقط من Firestore عند فتح التطبيق أو ضغط زر التحديث */
+  async function refreshLicenseFromCloud(ctx2, { silent = true } = {}) {
+    const cloud = ctx2 && ctx2.cloud;
+    if (!cloud || typeof cloud.isConfigured !== "function" || !cloud.isConfigured()) {
+      return { ok: false, reason: "no-cloud", message: "لم تُضبط إعدادات السحابة على هذا الجهاز." };
+    }
+    const auth = cloud.auth;
+    if (!auth || typeof auth.isSignedIn !== "function" || !auth.isSignedIn()) {
+      return { ok: false, reason: "signed-out", message: "سجّل الدخول إلى السحابة أولًا لتحديث حالة الاشتراك." };
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return { ok: false, reason: "offline", message: "لا يوجد إنترنت الآن — حالة الاشتراك المحفوظة هي المعتمدة." };
+    }
+    try {
+      const token = await auth.ensureToken();
+      const gymId = cloud.config.gymId;
+      const doc = await cloud.rest.getDoc(`gyms/${gymId}/meta/license`, token);
+      if (!doc || !doc.exists) {
+        return { ok: false, reason: "missing", message: "لا يوجد مستند ترخيص لهذه السلسلة بعد — يُنشئه المطوّر عند التفعيل." };
+      }
+      const merged = await applyRemoteLicense(ctx2.storage, { ...doc.fields, gymId: doc.fields.gymId || gymId });
+      return { ok: true, license: merged };
+    } catch (err) {
+      if (!silent && typeof console !== "undefined") console.warn("تعذر تحديث حالة الاشتراك:", err && err.message);
+      return { ok: false, reason: "error", message: (err && err.message) || "تعذر الوصول إلى حالة الاشتراك." };
+    }
   }
 
   // ../energy-gym/js/core/registry.js
@@ -4226,6 +4449,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       const gymName = this.ctx.settings && this.ctx.settings.gymName || "Energy GYM";
       this.navHost = el("nav", { class: "nav" });
       this.main = el("main", { class: "view", id: "view" });
+      this.licenseHost = el("div", { class: "license-host" });
       const navItems = this.registry.navFor(session, can);
       this.navItems = navItems;
       for (const item of navItems) {
@@ -4268,13 +4492,35 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
         ])
       ]);
       clear(this.root);
-      this.root.appendChild(el("div", { class: "layout" }, [sidebar, el("div", { class: "content" }, [topbar, this.main])]));
+      this.root.appendChild(el("div", { class: "layout" }, [sidebar, el("div", { class: "content" }, [topbar, this.licenseHost, this.main])]));
+      this.renderLicenseBanner();
       this.bottomNav = this.renderBottomNav(navItems);
       // الشريط السفلي يُلحق بـ body مباشرة: أي حاوية داخل التطبيق قد تصبح «كتلة احتواء»
       // لأي عنصر ثابت (بسبب transform أو filter أو will-change) فيتحرك الشريط مع المحتوى.
       if (this.bottomNav && this.bottomNav.parentElement) this.bottomNav.parentElement.removeChild(this.bottomNav);
       document.body.appendChild(this.bottomNav);
       this.updateStatus();
+    }
+    /** شريط هادئ في آخر 7 أيام فقط — لا يظهر شيء قبل ذلك */
+    renderLicenseBanner() {
+      const host = this.licenseHost;
+      if (!host) return;
+      host.replaceChildren();
+      const state = this.ctx.licenseState || {};
+      const days = state.daysLeft;
+      if (state.blocked || days === null || days === undefined || days > LICENSE_WARN_DAYS) return;
+      const contact = String(state.supportContact || "").replace(/[^\d]/g, "");
+      const label = state.trial
+        ? `نسخة تجريبية — متبقي ${days} يوم`
+        : state.grace
+          ? "انتهى الاشتراك — فترة سماح، التطبيق يعمل مؤقتًا"
+          : `اشتراكك ينتهي بعد ${days} يوم`;
+      host.appendChild(el("div", { class: "license-banner" }, [
+        el("span", { text: label }),
+        contact
+          ? el("a", { class: "btn ghost small", href: `https://wa.me/${contact}`, target: "_blank", rel: "noopener", text: "تجديد" })
+          : null
+      ]));
     }
     async updateStatus() {
       const pill = document.getElementById("net-status");
@@ -4826,6 +5072,76 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       }
     }
   };
+
+  // ------------------------------------------------------------------ شاشة انتهاء الاشتراك
+  /**
+   * قفل الترخيص: لا يحذف شيئًا ولا يمسّ البيانات. التطبيق يبقى مقروءًا، والتصدير
+   * يعمل دائمًا، وزر التحديث يقرأ مستند الترخيص مرة واحدة من Firestore.
+   */
+  function showLicensePaywall(ctx2, shell2) {
+    const previous = document.querySelector(".license-paywall");
+    if (previous) previous.remove();
+    const state = ctx2.licenseState || licenseState(null);
+    if (!state.blocked) return null;
+    const gymName = (ctx2.settings && ctx2.settings.gymName) || "Energy GYM";
+    const gymId = state.gymId || (ctx2.cloud && ctx2.cloud.config ? ctx2.cloud.config.gymId : "") || "";
+    const until = state.activeUntil ? formatDate(new Date(state.activeUntil).toISOString()) : "—";
+    const contact = String(state.supportContact || "").replace(/[^\d]/g, "");
+    const message = el("p", { class: "muted small", text: "بياناتك سليمة ومحفوظة على هذا الجهاز بالكامل. التطبيق الآن في وضع القراءة فقط: لا إضافة ولا تعديل حتى يتم التجديد." });
+    const refresh = el("button", { class: "btn primary block", type: "button", text: "تحديث حالة الاشتراك" });
+    const backup = el("button", { class: "btn ghost block", type: "button", text: "تصدير نسخة احتياطية (JSON)" });
+    const browse = el("button", { class: "btn ghost small block", type: "button", text: "عرض بياناتي (قراءة فقط)" });
+    refresh.addEventListener("click", async () => {
+      refresh.disabled = true;
+      refresh.textContent = "جارٍ التحقق…";
+      const result = await ctx2.refreshLicense({ silent: false });
+      refresh.disabled = false;
+      refresh.textContent = "تحديث حالة الاشتراك";
+      if (result && result.ok && ctx2.licenseState && !ctx2.licenseState.blocked) {
+        overlay.remove();
+        toast("تم تحديث حالة الاشتراك — عاد التطبيق للعمل الكامل", "success");
+        if (shell2 && typeof shell2.refresh === "function") shell2.refresh();
+        return;
+      }
+      message.textContent = (result && result.message) || "تعذر تحديث حالة الاشتراك.";
+      message.className = "form-error";
+    });
+    backup.addEventListener("click", async () => {
+      backup.disabled = true;
+      try {
+        const bundle = await exportAll(ctx2.storage, { deviceId: ctx2.deviceId });
+        const total = Object.values(bundle.counts || {}).reduce((a, b) => a + b, 0);
+        downloadFile(`energy-gym-backup-${dayKey(/* @__PURE__ */ new Date())}.json`, JSON.stringify(bundle, null, 2), "application/json;charset=utf-8");
+        toast(`تم تصدير ${total} سجل`, "success");
+      } catch (err) {
+        toast(err.message || "تعذر التصدير", "danger");
+      } finally {
+        backup.disabled = false;
+      }
+    });
+    const overlay = el("div", { class: "license-paywall", role: "dialog", "aria-modal": "true" }, [
+      el("div", { class: "paywall-card" }, [
+        el("h2", { text: "انتهى اشتراك التطبيق" }),
+        el("p", { class: "muted small", text: gymName }),
+        message,
+        el("div", { class: "paywall-rows" }, [
+          el("div", { class: "row" }, [el("span", { text: "حالة الاشتراك" }), el("strong", { text: licenseStatusLabel(state) })]),
+          el("div", { class: "row" }, [el("span", { text: "تاريخ الانتهاء" }), el("strong", { text: until })]),
+          el("div", { class: "row" }, [el("span", { text: "معرّف الجيم" }), el("strong", { class: "mono", text: gymId || "—" })])
+        ]),
+        el("p", { class: "muted small", text: gymId ? "أرسل معرّف الجيم أعلاه إلى الدعم مع إيصال التحويل لتجديد الاشتراك." : "تواصل مع الدعم لتجديد الاشتراك." }),
+        el("div", { class: "stack tight" }, [
+          refresh,
+          contact ? el("a", { class: "btn ghost block", href: `https://wa.me/${contact}`, target: "_blank", rel: "noopener", text: "تواصل مع الدعم (واتساب)" }) : null,
+          backup,
+          browse
+        ])
+      ])
+    ]);
+    browse.addEventListener("click", () => overlay.remove());
+    document.body.appendChild(overlay);
+    return overlay;
+  }
 
   // ../energy-gym/js/modules/dashboard/module.js
   async function renderDashboard(ctx2, params, shell2) {
@@ -10760,7 +11076,32 @@ var module_default5 = {
     }
     async function renderAbout() {
       const modules = registry.all();
+      const licState = ctx2.licenseState || {};
+      const licGymId = licState.gymId || (ctx2.cloud && ctx2.cloud.config ? ctx2.cloud.config.gymId : "");
+      const licUntil = licState.activeUntil ? formatDate(new Date(licState.activeUntil).toISOString()) : (licState.plan === "lifetime" ? "بلا نهاية" : "—");
+      const refreshLicBtn = btn({ label: "تحديث حالة الاشتراك", variant: "primary small", onClick: async (event) => {
+        const button = event && event.currentTarget ? event.currentTarget : null;
+        if (button) button.disabled = true;
+        const result = await ctx2.refreshLicense({ silent: false });
+        if (button) button.disabled = false;
+        toast(result && result.ok ? "تم تحديث حالة الاشتراك" : ((result && result.message) || "تعذر التحديث"), result && result.ok ? "success" : "warn");
+        shell2.refresh();
+      } });
+      const licenseCard = card({
+        title: "الاشتراك والترخيص",
+        subtitle: `الحالة: ${licenseStatusLabel(licState)}${licState.daysLeft !== null && licState.daysLeft !== undefined ? ` — متبقي ${licState.daysLeft} يوم` : ""}`,
+        children: [
+          el("div", { class: "grid cols-3" }, [
+            kv("الباقة", licState.plan || "trial"),
+            kv("ينتهي في", licUntil),
+            kv("معرّف الجيم", licGymId || "—")
+          ]),
+          el("p", { class: "muted small", text: "الترخيص يُقرأ من السحابة عند الفتح أو بالزر أدناه، ولا يستطيع التطبيق تمديده لنفسه. أرسل معرّف الجيم للدعم عند التجديد." }),
+          el("div", { class: "row-actions" }, [refreshLicBtn])
+        ]
+      });
       host.replaceChildren(
+        licenseCard,
         card({
           title: "حول النظام",
           children: [
@@ -11349,6 +11690,20 @@ var module_default5 = {
     };
     startPolling();
     shell.start();
+    if (ctx.licenseState && ctx.licenseState.blocked) showLicensePaywall(ctx, shell);
+    // قراءة واحدة للترخيص عند فتح التطبيق: تُصحّح التجربة المحلية أو تُبطل الاشتراك
+    if (ctx.cloud && ctx.cloud.auth && typeof ctx.cloud.auth.isSignedIn === "function" && ctx.cloud.auth.isSignedIn()) {
+      ctx.refreshLicense({ silent: true }).then(() => {
+        if (!shell) return;
+        shell.renderLicenseBanner();
+        const blocked = ctx.licenseState && ctx.licenseState.blocked;
+        if (blocked) showLicensePaywall(ctx, shell);
+        else {
+          const overlay = document.querySelector(".license-paywall");
+          if (overlay) overlay.remove();
+        }
+      }).catch(() => {});
+    }
     if (ctx.cloud) {
       ctx.cloud.autostart();
       if (ctx.cloud.auth && typeof ctx.cloud.auth.isSignedIn === "function" && ctx.cloud.auth.isSignedIn() && !ctx.cloud.lastSyncAt) {
@@ -11478,6 +11833,7 @@ var module_default5 = {
       const storageOverride = typeof globalThis !== "undefined" ? globalThis.__ENERGYGYM_STORAGE__ : null;
       ctx = await createContext({ storage: storageOverride || void 0 });
       await ctx.loadSettings();
+      await ctx.loadLicense();
       ctx.registry = moduleRegistry;
       setBootMessage("جارٍ تجهيز الوحدات…");
       await registerAll();
