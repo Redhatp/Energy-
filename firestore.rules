@@ -1,160 +1,88 @@
 rules_version = '2';
-
-// ============================================================================
-// Energy GYM — قواعد أمان Firestore للمزامنة بين الأجهزة
-//
-// أين تُلصق؟
-//   1) افتح console.firebase.google.com واختر مشروعك.
-//   2) من القائمة الجانبية: Firestore Database  ←  تبويب «Rules».
-//   3) امسح الموجود، الصق هذا الملف كاملًا، ثم اضغط «Publish».
-//   (نفس الملف موجود أيضًا في تبويب Rules داخل Firebase Emulator لو كنت تجرّب محليًا.)
-//
-// الشكل: gyms/{gymId}/{collection}/{recordId}
-//   • meta/owner        مستند واحد يحدد مالك السلسلة (أول حساب يدخلها).
-//   • members/{uid}     عضوية الحساب في السلسلة (يُدار من التطبيق).
-//   • invites/{handle}  دعوة موظف أنشأها المالك قبل أول دخول له.
-//   • meta/health       مستند اختبار الكتابة من زر «اختبار الاتصال».
-//   • أي مجموعة أخرى    سجلات التطبيق (players, payments, branches ...).
-//
-// القواعد هنا تحمي الوصول إلى Firestore فقط. صلاحيات الشاشات داخل التطبيق
-// تبقى في طبقة البيانات (RBAC) ولا علاقة لها بهذا الملف: العضو يقرأ ما يسمح
-// به دوره محليًا، ولو كان قادرًا تقنيًا على قراءة المجموعة من السحابة.
-// ============================================================================
-
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // ------------------------------ أدوات مساعدة
-    function signedIn() {
-      return request.auth != null;
+    function signedIn() { return request.auth != null; }
+    function memberDoc(g, u) { return /databases/$(database)/documents/gyms/$(g)/members/$(u); }
+    function ownerDoc(g) { return /databases/$(database)/documents/gyms/$(g)/meta/owner; }
+    function inviteDoc(g, h) { return /databases/$(database)/documents/gyms/$(g)/invites/$(h); }
+    function isMember(g) { return signedIn() && exists(memberDoc(g, request.auth.uid)); }
+    function isOwner(g) { return signedIn() && exists(ownerDoc(g)) && get(ownerDoc(g)).data.uid == request.auth.uid; }
+    function canRead(g) { return isMember(g) || isOwner(g); }
+    function unclaimed(g) { return !exists(ownerDoc(g)); }
+    function handle() { return signedIn() && request.auth.token.email is string ? request.auth.token.email.split('@')[0] : ''; }
+    function stamp(v) { return v is number || v is string; }
+    function colType(c) { return c.split('__').size() > 1 ? c.split('__')[1] : ''; }
+    function colGym(c) { return c.split('__')[0]; }
+    function isGymOwner(g) {
+      return signedIn() && (
+        (exists(ownerDoc(g)) && get(ownerDoc(g)).data.uid == request.auth.uid) ||
+        (exists(memberDoc(g, request.auth.uid)) && get(memberDoc(g, request.auth.uid)).data.owner == true)
+      );
     }
-
-    // معرّف الحساب من البريد الاصطناعي: username@gymId.energygym.app
-    function emailHandle() {
-      return signedIn() && request.auth.token.email is string
-        ? request.auth.token.email.split('@')[0]
-        : '';
-    }
-
-    function gymDoc(gymId) {
-      return /databases/$(database)/documents/gyms/$(gymId);
-    }
-
-    function isMember(gymId) {
-      return signedIn() && exists(gymDoc(gymId) + '/members/' + request.auth.uid);
-    }
-
-    function isOwner(gymId) {
-      return signedIn()
-        && exists(gymDoc(gymId) + '/meta/owner')
-        && get(gymDoc(gymId) + '/meta/owner').data.uid == request.auth.uid;
-    }
-
-    function unclaimed(gymId) {
-      return !exists(gymDoc(gymId) + '/meta/owner');
-    }
-
-    function canReadGym(gymId) {
-      return isMember(gymId) || isOwner(gymId);
-    }
-
-    // كل سجل مرفوع من التطبيق: updatedAt رقم (مللي ثانية) و deletedAt رقم أو null
-    function validRecord(recordId) {
+    function validPasswordReset(id) {
       let d = request.resource.data;
-      return d.keys().hasAll(['updatedAt', 'deletedAt', 'data'])
+      return d.keys().hasAll(['updatedAt','deletedAt','data'])
+        && d.keys().hasOnly(['updatedAt','deletedAt','data'])
         && d.updatedAt is number
-        && d.updatedAt > 0
-        && (d.deletedAt == null || d.deletedAt is number)
+        && d.deletedAt == null
         && d.data is map
-        && d.data.type is string
-        && d.data.id is string
-        && d.data.id == recordId;
+        && d.data.keys().hasOnly(['type','id','username','status','requestedAt','deviceId'])
+        && d.data.type == 'passwordreset'
+        && d.data.id is string && d.data.id == id && d.data.id.matches('^reset_.+')
+        && d.data.username is string && d.data.username.size() >= 1 && d.data.username.size() <= 64
+        && d.data.status == 'pending'
+        && d.data.requestedAt is string
+        && d.data.deviceId is string;
     }
-
-    // ------------------------------ السلسلة
+    function validRecord(id) {
+      let d = request.resource.data;
+      return d.keys().hasAll(['updatedAt','data']) && stamp(d.updatedAt) && (!('deletedAt' in d.keys()) || d.deletedAt == null || stamp(d.deletedAt)) && d.data is map && d.data.type is string && d.data.id is string && d.data.id == id;
+    }
     match /gyms/{gymId} {
-
-      // مستند السلسلة نفسه غير مستخدم
-      allow read, write: if false;
-
-      // -------------------------- meta
+      allow get: if false;
+      allow write: if false;
       match /meta/{docId} {
-
-        allow get: if signedIn() && (
-          canReadGym(gymId)
-          || (docId == 'owner' && unclaimed(gymId))
-        );
-
-        allow list: if canReadGym(gymId) || unclaimed(gymId);
-
-        // استلام الملكية: أول حساب فقط، وبشرط ألا يكون هناك مالك
-        allow create: if signedIn()
-          && docId == 'owner'
-          && unclaimed(gymId)
-          && request.resource.data.uid == request.auth.uid
-          && request.resource.data.updatedAt is number;
-
-        // مستند اختبار الكتابة من شاشة المزامنة
-        allow create, update: if docId == 'health'
-          && canReadGym(gymId)
-          && request.resource.data.updatedAt is number;
-
-        allow update, delete: if isOwner(gymId);
+        allow get: if signedIn();
+        allow create: if signedIn() && docId == 'owner' && unclaimed(gymId) && request.resource.data.uid == request.auth.uid && stamp(request.resource.data.updatedAt);
+        allow create, update: if docId == 'health' && canRead(gymId) && stamp(request.resource.data.updatedAt);
+        allow update, delete: if isOwner(gymId) && docId != 'license';
       }
-
-      // -------------------------- members
       match /members/{uid} {
-
-        allow get: if signedIn() && (uid == request.auth.uid || canReadGym(gymId));
-        allow list: if canReadGym(gymId);
-
-        // الانضمام: إما أن تكون مالكًا (أول حساب) أو لديك دعوة باسم حسابك
-        allow create: if signedIn()
-          && uid == request.auth.uid
-          && request.resource.data.uid == uid
-          && request.resource.data.updatedAt is number
-          && (
-            isOwner(gymId)
-            || exists(gymDoc(gymId) + '/invites/' + emailHandle())
-          );
-
-        allow update: if isOwner(gymId) || (uid == request.auth.uid && canReadGym(gymId));
+        allow get: if signedIn() && uid == request.auth.uid;
+        allow create: if signedIn() && uid == request.auth.uid && request.resource.data.uid == uid && stamp(request.resource.data.updatedAt) && (isOwner(gymId) || exists(inviteDoc(gymId, handle())));
+        allow update: if isOwner(gymId) || (uid == request.auth.uid && canRead(gymId));
         allow delete: if isOwner(gymId);
       }
-
-      // -------------------------- invites
-      match /invites/{handle} {
-
-        allow get: if signedIn() && (handle == emailHandle() || isOwner(gymId));
-        allow list: if isOwner(gymId);
-
-        allow create, update: if isOwner(gymId)
-          && request.resource.data.updatedAt is number;
-
-        // المالك يلغي الدعوة، أو صاحبها بعد أن صار عضوًا
-        allow delete: if isOwner(gymId)
-          || (signedIn() && handle == emailHandle() && canReadGym(gymId));
+      match /invites/{h} {
+        allow get: if signedIn() && (h == handle() || isOwner(gymId));
+        allow create, update: if isOwner(gymId) && stamp(request.resource.data.updatedAt);
+        allow delete: if isOwner(gymId) || (signedIn() && h == handle() && canRead(gymId));
       }
-
-      // -------------------------- سجلات التطبيق
-      // أي مجموعة أخرى: players / payments / branches / items / expenses ...
       match /{collection}/{recordId} {
-
-        allow get, list: if canReadGym(gymId)
-          && !(collection in ['meta', 'members', 'invites']);
-
-        allow create, update: if canReadGym(gymId)
-          && !(collection in ['meta', 'members', 'invites'])
-          && validRecord(recordId);
-
-        // الحذف منطقي دائمًا (deletedAt) — لا حذف نهائي من التطبيق
+        allow get: if canRead(gymId) && !(collection in ['meta','members','invites']);
+        allow list: if canRead(gymId) && !(collection in ['meta','members','invites']);
+        allow create, update: if canRead(gymId) && !(collection in ['meta','members','invites']) && validRecord(recordId);
         allow delete: if false;
       }
     }
-
-    // ------------------------------ كل ما تبقى مرفوض
-    match /{document=**} {
-      allow read, write: if false;
+    match /{collection}/{docId} {
+      allow create: if colType(collection) == 'passwordreset' && request.auth == null && validPasswordReset(docId);
+      allow get, list, update: if colType(collection) == 'passwordreset' && isGymOwner(colGym(collection));
+      allow delete: if false;
     }
+    match /{collection}/{docId} {
+      allow get, list, create, update: if colType(collection) == 'user' && isGymOwner(colGym(collection));
+      allow delete: if false;
+    }
+    match /{collection}/{docId} {
+      allow get, list, create, update: if signedIn()
+        && colType(collection) != 'user' && colType(collection) != 'passwordreset'
+        && (exists(/databases/$(database)/documents/gyms/$(colGym(collection))/members/$(request.auth.uid))
+            || isGymOwner(colGym(collection)));
+      allow delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
   }
 }
+
+
