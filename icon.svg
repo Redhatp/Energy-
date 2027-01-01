@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Energy GYM">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f2d1f"/>
+      <stop offset="0.55" stop-color="#14532d"/>
+      <stop offset="1" stop-color="#052e16"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#e9fdf1"/>
+      <stop offset="1" stop-color="#a7f3c6"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <g fill="url(#metal)">
+    <rect x="118" y="196" width="46" height="120" rx="14"/>
+    <rect x="176" y="176" width="42" height="160" rx="14"/>
+    <rect x="294" y="176" width="42" height="160" rx="14"/>
+    <rect x="348" y="196" width="46" height="120" rx="14"/>
+    <rect x="218" y="238" width="76" height="36" rx="12"/>
+  </g>
+  <path d="M256 392c-8-14-30-24-30-42 0-12 9-21 20-21 6 0 10 3 10 3s4-3 10-3c11 0 20 9 20 21 0 18-22 28-30 42z" fill="#22c55e" opacity="0.9"/>
+</svg>

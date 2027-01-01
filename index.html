@@ -6,6 +6,9 @@
 <title>Energy GYM — إدارة سلسلة الجيم</title>
 <meta name="description" content="نظام إدارة سلسلة صالات Energy GYM — يعمل بدون إنترنت" />
 <meta name="theme-color" content="#0f172a" />
+<!-- سياسة أمان المحتوى: كل شيء محلي، والاتصالات محصورة في Firebase فقط.
+     ملاحظة: الوسم الوصفي لا يدعم frame-ancestors — تُضبط من ترويسات الاستضافة. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; worker-src 'self'; manifest-src 'self'; form-action 'self'; object-src 'none'; base-uri 'self';" />
 <link rel="manifest" href="./manifest.webmanifest" />
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIiB3aWR0aD0iNTEyIiBoZWlnaHQ9IjUxMiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJFbmVyZ3kgR1lNIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYmciIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMGYyZDFmIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMC41NSIgc3RvcC1jb2xvcj0iIzE0NTMyZCIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwNTJlMTYiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9Im1ldGFsIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMCI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iI2U5ZmRmMSIvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNhN2YzYzYiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgPC9kZWZzPgogIDxyZWN0IHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiByeD0iMTEyIiBmaWxsPSJ1cmwoI2JnKSIvPgogIDxnIGZpbGw9InVybCgjbWV0YWwpIj4KICAgIDxyZWN0IHg9IjExOCIgeT0iMTk2IiB3aWR0aD0iNDYiIGhlaWdodD0iMTIwIiByeD0iMTQiLz4KICAgIDxyZWN0IHg9IjE3NiIgeT0iMTc2IiB3aWR0aD0iNDIiIGhlaWdodD0iMTYwIiByeD0iMTQiLz4KICAgIDxyZWN0IHg9IjI5NCIgeT0iMTc2IiB3aWR0aD0iNDIiIGhlaWdodD0iMTYwIiByeD0iMTQiLz4KICAgIDxyZWN0IHg9IjM0OCIgeT0iMTk2IiB3aWR0aD0iNDYiIGhlaWdodD0iMTIwIiByeD0iMTQiLz4KICAgIDxyZWN0IHg9IjIxOCIgeT0iMjM4IiB3aWR0aD0iNzYiIGhlaWdodD0iMzYiIHJ4PSIxMiIvPgogIDwvZz4KICA8cGF0aCBkPSJNMjU2IDM5MmMtOC0xNC0zMC0yNC0zMC00MiAwLTEyIDktMjEgMjAtMjEgNiAwIDEwIDMgMTAgM3M0LTMgMTAtM2MxMSAwIDIwIDkgMjAgMjEgMCAxOC0yMiAyOC0zMCA0MnoiIGZpbGw9IiMyMmM1NWUiIG9wYWNpdHk9IjAuOSIvPgo8L3N2Zz4K" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAYAAAA9zQYyAAAOwElEQVR42u3d6ZMV1R3G8X6DrMIwpBKjSRBcmAVFUEEQAVlmZwbM+/x7qaRitjJJmVRS2TSKqNEoUVFUjMYkZKkalmGpOrmn+/btc06fXs+ve37n9vPieZPglMAnXd/c23062PLI9iC1R43tUXd/tMeM7TW2L96OZI8beyLaSLwn5XaqEyP7jR0w9tQD6R00dijeg9GeTm/rYWPPyD2U7IhlR40de1jfs5YdV7dLbD2RbFTupGWn4o1FmzI2bdnMuL5ZY3PmJsTo/ITYpm7B2OnBgm2nJ6MtGlsydibe7mRnjT2n7yvffkT/zwa/djJa/2eOyi3JTQxWjNkGugjz3tKYhdxIPAlYXRHmA1Uw54C2Yi4AXYT5WDXMmaCLMNtAz4zlY561Yx7Nw6yBnoy2aGxpMAN0ecypnTVAq5hN0ItlQBdhLnN1TiCLwVKYd+Rj3l8D88EamA/XwFzm6mxiPl4D86kamMtcnecrXZ3tmHXQ0c7I7RaZmCuBLsBsBd1MaggNchnMSA2uqVHm6qxgHoCOdjZcI6khMeug6VND5GFGagxlatiuzirmZMSpUQy6fmqITMxIja6lhh1zBDoeSWrooOlSI8GM1EBqZF+dtVGkRrTxgCo1RFnMSI3Op0beaqeGxLz1tA109dToY0ZqIDUqpYZ9NVNDYk6Drp4aacxIDaRG+dQwMfdXPTXKgc7GLAZDaiA13FPD+PWD/4GUTo006PKpYWBGaiA1SFLDxCxGo5VKDR10+dTIxozUQGq4p0Ya9JLcRKmr89aFLNBFmJEaSI1mUyO+OsegRSHmAWikBlKDZ2qomEVRakjMBmikBlKDXWokWwyXmRrRxgKkBlKDe2rEmPsbz7g6j6mgM1NDIDWQGqucGhroHmCRdXXug0ZqIDXYp0Z8ddZBG5i3zsegkRpIDf6pEWNOUBuYI9BIDaSGP6mRbCGcBnrEChqpgdTgmxoqZmFendOgkRpIDf6pEWOOpmAuBo3UQGrwTA0NdIx5ZE4FjdRAaviTGjHmcAnoXQFuC0Vq+JoaMWYRY84GjdRAavBPjRizkKmRgC7CjNRAavBNjT7oXaIANFIDqeFFasSYM0AjNZAafqWGDnpWBY3UQGr4mRrRZnXQSA2khq+pEYMWCWikBlLD39SIMff2cIAjvJAavqeGDTRSA6nhdWpIzGLLjAkaqYHU8DM1xJYEdPFZzkgNpAbz1JCYDdBIDaSGv6lhgEZqIDX8Tg0NNFIDqeF7agwWIDWQGkOQGtGmc0AjNZAaHqVGiHnL9EMiQGogNYYhNdKgkRpIDY9TQ2K2gkZqIDV8TA0dNFIDqeF5aoSbkqCRGkiNIUiNFGikBlLD59SQmDfHoJEaSA3fUyMDNFIDqeFnamyOQSM1kBrDkBrRHuyDRmogNTxPDYl586kBaKQGUsPv1JCYI9BIDaTGEKSGAhqpgdTwPzXsoJEaSA1PUyMNGqmB1PA4NcKdzAON1EBqeJQaOmikBlLD89SQmCPQSA2kxhCkRrQHLKCRGkgND1NDYk6DRmogNTxNDYn57nzQ3UqNC7f+Jt6+eVm8vvKxeHXlQ/HHG++L316/IH51/S+sUuOdm5+JN29+Il5b+Ui8fOMD8fsbfxW/vv6OePHa251ODYn57hMq6I6mxse3/yku3vp7LuhfXPuz+OnV11c1NT66/Q/x3q0vckG/cO1N8eOr5zuZGhJzArqjqfHZnX9XAv3Dq+dWJTU+vX2lEugfLL/audTIAd2d1KgD+nvLf2o1Nb6489+GQQ9HaiSgO5oaX975nxvollKjLujvLr/cqdTIAN2dTzWcQLf4qQYF6C6kRrjjGuhufapBCrrBTzWaAz1cqRGB3qmA9iw1YoBv9ACeU/5yf3P9XfHL3l9u0RcoZKAb/gLFBXRRarzb+z2/dfPTwe/5pd7v+XfKz/MpNSRmBbQ/qXGpB/ADBWAW6J/1/nJ/Ij9qy/gCpRnQ9F+gkF2hldS41PtZ8s+wCHT0Z3jei9RQQPuTGpfvXKkM+nn5UZvlXg0S0C3cq0EN+vLtK5VBP798jn1qJKA9SQ35F1sXdIjQ+HrbGXRL92qQgO5jDv8Ma4KWv2/OqZENmmlquIPW79WgBd3cvRrOoM9Sg+aZGuGeNUEz/lSDFegWbwulAz1JDppTakjMmwpBM/pUgwT0VBOgm70t1Am08amGO2i+qZEGzfwLFGfQU02Abv62UDLQZ4hAM02NTeF29EF78AUKS9AtPIHiDlq/2lOA5pga+aAZ3qtBCnqaAnQ7T6C4gZ6kBc04NSTmTcckaE/u1eAFur0nUJxBK19vU4DmmholQPO6V4MM9DQB6BYfdnUCbdyr4Qqac2pIzGnQjG8LJQE9TQe6rYddyUAvUYLmlxpp0MxvC2ULuuGHXV1Bj1KDZpoaOaB53hbqDHqaDnSb52q4gDZvC3UGzTg1wh2NQXvwBApL0D3An9z+Vwjk4q0vxfs9cBdufR6ik1AkvPMrl8J/v1dWLoZg/nDjvfDnyn9P+bNfvPaW+Hnv579w7Y3w3/dHV1+jBa3c4+wOmm9qJKA9eQKFFPSMO+jP7/wn/OebAC1Bfn/5FU9A80gNiXnT0ftV0LyfQCED3T9XoxOgjSdQyEAzTA0DNP+HXelAjzuDlv9sG6AlSjfQ+uNUJKCZpobEXAya0cOuJKBnOgp6sQnQvFJDbmME2o+HXZ1BG0d4AXQN0IxTQ2LeeCQG7cG5Gu6gx7sJerEh0MxSQ2LOBs3wXA1S0LMdAW2cq0EDmmdqJKA9OVcDoN1Aywdc3UHzTY1M0FyP8CIDPdtF0ON0oJmmhh004yO8SEDP0oCWX2u38jn0c7sJQCfnabiC5pwa4Z7ZroBmfoQXQNcDrR4QQwqaWWpsPLJdB839tFBn0LO0oOM76ZoArR7h5QZ6vB3QDFJDYk5Ae3BaKC/Q7b0DxQW0eYQXGWiGqZGA9uS0UFLQcwSgW3rdGhnoBSLQTFNjANqX162RgZ5rCHRDr1sjAb3QEGhGqWEHzfh1a6xAt/i6NTrQY+6gGadGuMNW0Dzf7EoCeq4l0IRvdnUGvUAJmm9qSMwbNNDM3+zqDHquIdANv9nVCbRxWigZaIapoYP24M2utKAnaEC38GZXd9DJeXSUoLmlxoZw31JB836JPCno+YZAN/ASeXagmaaGxByB9uQl8nSgJ2hAt/QSeTfQ+mmhzqAZp0YI+ukyoJm8RJ4GdHKElxPoFl8i7wxaOY+OAjTX1FBA804NUtDKEV6koBtIDfU8OlfQI0SgOaeGxKyDZpoa8YlH7qD18+jIQDeUGiSg55sAzTM1ikEzSQ31CK/ab8GynBZKC5o+NUaJQJvn0dUFzT01dNCMU8M88ajyewozDiYnAd1gaqjn0dUFnXVaaFXQPqRGApp5aqTWf/Kk8E2yBe9AcQbdcGqo59G5g7Yf4VUE2odPNbQdsoFmmBrmqUfm41R13uxKA7q51CADzfy0UKrUkJg3HPqmAZpxaqQwz4w7vUTeCXQLqaEe31UbtAenhVKlhsRcDJphapTGXPAOlEZBE6QGDWj+p4VSpYbEvF4D3ZHUUFcfdPOpoZ5HVwd011JDB92h1FAPJq8Duq3UUE89cgbdgdSQmNcfzAI9xKlhnrJfBXSbqWGeelQFdNdSQwfdwdSwvQMlD3Sbn2rYMKvPBuaB7uKnGirmcqCHMDUo34HSZGqY52qYT6D48GbXtlLDDrpDqeH6urW2UqMIM/c3u7aVGtG+oYDuaGq09bCra2qoD7v68BL5tlOjGDRSA6nhUWpIzOufikEjNbxLjZEOp8Z6S2pIzBFopAZSYwhSIxs0UgOp4WFq2EEjNfCphmefaqiYi0EjNZAanqRGuAMqaKQGWWrsfOk7pVJD/jqkBk1qyK0bgEZqkKSGBJo1iTnvv0dq1PtUQ8W87sB9GaCRGpWvzHlYyw6pUT81EtBIDZLUIAON1KiVGhJzOdBIDafUqIwaqVHpU431CuY0aKRG7f8TSAcaqVEnNcLtV0EjNZw+1WgCNFKjfGpIzPmgkRqVvkBp7eqM1LCmhg4aqeH8BQoZaKRGrdRIQCM1SO7VoASN1KieGtmgkRq179Vo9OqML1DSmE3QT96rgkZquN6r4QQaqeGUGuv236uCRmpQ3RaK1Fid1JCYY9ABUoP2tlCkRnufaqiYewsk5gCpQXtbKFKj/dSQW2sDjdSgeQIFqdFuaqwdgD6RgEZq0D6BUglzTmpsQWoUpUYE+okyoJEazk+g4F6NxlNDYtZBIzWafdjVdicdUoMsNXTQSA087Op5avT39RzQSA087OpPakjMEehRCfpkOKQGztXwNTVCzGsfl6BPlgCN1EBqtHSvRs3UyAGN1EBq+JcaQmJOg0ZqIDX8Sw2J2Qo6QGogNbjeFlrm6qyDPhWDRmogNbxKDQvoU/GQGkgN71JjAPqufWnQAVIDqeHBFyjpq/M+CfqewMQcIDWQGh6lhnJ1vkcFPaaCDpAaSA3fUsMOesoAjdRAavBNDaGmhgI6hTlBjdRAaniSGuH25oGeDofUQGp4kRo6aDvmAKmB1GD2BUpmakjMEeipXNABUgOp4UNqZIOeNjYjh9RAavBOjWhfC/Ixh6DH4yE1kBqrcVuo9QsU29W5GPSMARqpgdRgmhoS812PqaDzMUdDaiA1mKaGxJyAzk+NGHM8pAZSY9Xu1ci7OmeDNq/Os6khNZAard4WWgbzmhB0udTQNzcYUgOp0URqBDrm4tRYkw26NOb+kBpIDfqHXaumRgh6jwm6ODVMzEEPc4DUQGpQnauRvjqXxJwCPVPj6hxhDrYlQ2ogNWod4WXHXD41JOY1e74auKSGiTnoAQ6QGvgCpWJqRJgdU0MHXT81TMzqkBpIjbzUCDIx10gNiTkCTZMaadCnB0NqIDW0U/bDqaAJUkMBTZYaNsy9TUZbDIfU6OanGkG8FGai1Aj3qAmaJjWyMCdbGgypMZypESSrgNkhNSTmYtBuqWHHrIOOdkZud7KzgyE1eKZGoK6Hubf7ou03pmJuMDVi0P8HMNNLV7dvLrIAAAAASUVORK5CYII=" />
@@ -714,6 +717,30 @@ textarea.input { resize: vertical; }
   .kv-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
+/* ===== إتاحة الوصول: تركيز واضح بلوحة المفاتيح وتقليل الحركة عند الطلب ===== */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.btn:focus-visible, .nav-link:focus-visible, .bottom-nav-item:focus-visible, .sheet-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
 </style>
 </head>
 <body>
@@ -960,6 +987,8 @@ textarea.input { resize: vertical; }
   };
 
   // ../energy-gym/js/core/util.js
+  /** رقم إصدار التطبيق — مصدر واحد. يجب أن يطابق CACHE_VERSION في sw.js (v + الرقم). */
+  var APP_VERSION = "1.3.0";
   function nowISO() {
     return (/* @__PURE__ */ new Date()).toISOString();
   }
@@ -1107,6 +1136,7 @@ textarea.input { resize: vertical; }
     stock_adjust: "تعديل مخزون",
     export: "تصدير بيانات",
     import: "استيراد بيانات",
+    branch_grandfather: "حساب بلا فرع (يحتاج ربطًا)",
     sync: "مزامنة"
   };
   var AUDIT_ENTITY_LABELS = {
@@ -1555,12 +1585,101 @@ textarea.input { resize: vertical; }
     return !!(ctx2 && ctx2.session && isSuperAdmin(ctx2.session));
   }
 
+  /**
+   * من يرى كل الفروع: السوبر أدمن، أو من يملك صلاحية إدارة الفروع، أو من أعطاه
+   * المالك العلامة الصريحة allBranches. ما عدا ذلك يُقيَّد بفروعه المسجّلة فقط،
+   * وحساب بلا فروع لا يرى شيئًا (fail-closed) بدل أن يرى كل شيء.
+   */
+  function hasAllBranches(session) {
+    if (!session || !session.user) return false;
+    if (isSuperAdmin(session)) return true;
+    if (can(session, "branch.manage")) return true;
+    return session.user.allBranches === true;
+  }
+  /**
+   * حساب قديم (من قبل تشديد نطاق الفروع) بلا أي فرع مربوط: يبقى على سلوكه السابق
+   * مؤقتًا حتى يربطه المالك بفرع، ولا يُخمَّن له فرع ولا يُمنح كل الفروع من تلقاء نفسه.
+   * الهجرة هي الوحيدة التي تضع هذه العلامة، وشاشة الموظفين تُظهر تنبيهًا عليه.
+   */
+  function isBranchOpenLegacy(session) {
+    if (!session || !session.user) return false;
+    if (Array.isArray(session.user.branchIds) && session.user.branchIds.length) return false;
+    return session.user.legacyOpenBranches === true;
+  }
+
   // ../energy-gym/js/core/auth.js
   // لا توجد بيانات دخول افتراضية في هذا الملف: أول حساب يُنشأ من شاشة التهيئة على الجهاز.
+  /**
+   * حدّ محاولات الدخول: عدّاد لكل اسم مستخدم (بحروف صغيرة) في meta داخل IndexedDB.
+   * 5 محاولات فاشلة ← قفل 30 ثانية، 8 ← دقيقتان، والدخول الناجح يصفّر العدّاد.
+   * العدّاد محلي بالكامل: لا يستهلك أي حصة من Firebase.
+   */
+  var LOGIN_THROTTLE_KEY = "loginThrottle";
+  var LOGIN_LOCK_STEPS = [
+    { after: 8, lockMs: 2 * 60 * 1000 },
+    { after: 5, lockMs: 30 * 1000 }
+  ];
+  /** ملح ثابت لتنفيذ PBKDF2 وهمي عندما لا يوجد المستخدم — لتوحيد زمن الاستجابة */
+  var DUMMY_LOGIN_SALT = "3nQ0l9r6T2uYb1xV8sK4zA==";
+  var LoginThrottle = class {
+    constructor(storage, { now = () => Date.now() } = {}) {
+      this.storage = storage;
+      this.now = now;
+    }
+    key(username) {
+      return String(username || "").trim().toLowerCase();
+    }
+    async all() {
+      const map = await this.storage.getMeta(LOGIN_THROTTLE_KEY, {});
+      return map && typeof map === "object" ? map : {};
+    }
+    async entry(username) {
+      const map = await this.all();
+      return map[this.key(username)] || { failures: 0, lockedUntil: 0, lastAt: 0 };
+    }
+    static lockMsFor(failures) {
+      for (const step of LOGIN_LOCK_STEPS) if (failures >= step.after) return step.lockMs;
+      return 0;
+    }
+    /** يرمي LOGIN_LOCKED إذا كان الحساب مقفولًا الآن */
+    async assertAllowed(username) {
+      const entry = await this.entry(username);
+      const waitMs = Number(entry.lockedUntil || 0) - this.now();
+      if (waitMs > 0) {
+        const seconds = Math.ceil(waitMs / 1000);
+        const err = new ValidationError(`محاولات دخول كثيرة على هذا الاسم. انتظر ${seconds} ثانية ثم حاول مرة أخرى.`);
+        err.code = "LOGIN_LOCKED";
+        err.retryAfterSeconds = seconds;
+        throw err;
+      }
+      return true;
+    }
+    async noteFailure(username) {
+      const map = await this.all();
+      const key = this.key(username);
+      const entry = { failures: 0, lockedUntil: 0, lastAt: 0, ...(map[key] || {}) };
+      entry.failures = Number(entry.failures || 0) + 1;
+      entry.lastAt = this.now();
+      const lockMs = LoginThrottle.lockMsFor(entry.failures);
+      if (lockMs) entry.lockedUntil = this.now() + lockMs;
+      map[key] = entry;
+      await this.storage.setMeta(LOGIN_THROTTLE_KEY, map);
+      return entry;
+    }
+    async noteSuccess(username) {
+      const map = await this.all();
+      const key = this.key(username);
+      if (!map[key]) return true;
+      delete map[key];
+      await this.storage.setMeta(LOGIN_THROTTLE_KEY, map);
+      return true;
+    }
+  };
   var AuthService = class {
     constructor(storage, audit = null) {
       this.storage = storage;
       this.audit = audit || new AuditLog(storage);
+      this.throttle = new LoginThrottle(storage);
     }
     async users() {
       const rows = await this.storage.getAll("user");
@@ -1611,8 +1730,14 @@ textarea.input { resize: vertical; }
       return null;
     }
     async login(username, password) {
+      await this.throttle.assertAllowed(username);
       const user = await this.findUserByName(username);
       if (!user) {
+        // تكلفة PBKDF2 كاملة حتى لا يكشف زمن الاستجابة أن اسم المستخدم غير موجود
+        try {
+          await derivePasswordHash(String(password || ""), DUMMY_LOGIN_SALT, PBKDF2_ITERATIONS);
+        } catch (err) {
+        }
         await this.audit.record(null, { action: "login_failed", entityType: "user", entityLabel: String(username || ""), details: "اسم مستخدم غير موجود" });
         throw new ValidationError("اسم المستخدم أو كلمة المرور غير صحيحة");
       }
@@ -1666,13 +1791,17 @@ textarea.input { resize: vertical; }
       });
       return this.sessionFor(updated);
     }
-    /** هل يستطيع المستخدم رؤية بيانات هذا الفرع؟ */
+    /**
+     * هل يستطيع المستخدم رؤية بيانات هذا الفرع؟ القاعدة المغلقة: حساب بلا فروع
+     * ولا صلاحية إدارة الفروع لا يرى أي فرع. كل الفروع لمن يملك branch.manage
+     * أو السوبر أدمن أو لديه العلامة الصريحة allBranches.
+     */
     canAccessBranch(session, branchId) {
       if (!session || !session.user) return false;
-      if (isSuperAdmin(session)) return true;
-      if (can(session, "branch.manage")) return true;
+      if (hasAllBranches(session) || isBranchOpenLegacy(session)) return true;
       const ids = session.user.branchIds || [];
-      if (!ids.length) return true;
+      if (!ids.length) return false;
+      if (!branchId) return true;
       return ids.includes(branchId);
     }
   };
@@ -3234,21 +3363,27 @@ textarea.input { resize: vertical; }
     async count() {
       return this.storage.count(this.type);
     }
-    // ------------------------------------------------------------ نطاق الفروع
+    // ------------------------------------------------------------ نطاق الفروع (fail-closed)
+    /**
+     * تصفية السجلات بفروع المستخدم. القاعدة: حساب مقيّد بلا فروع لا يرى أي سجل
+     * مرتبط بفرع، ولا يرى قائمة الفروع نفسها. السجلات العامة (أنواع الاشتراك،
+     * الأنظمة، الأصناف، الأدوار) لا تحمل branchId فتبقى مرئية حتى يقترن الحساب بفرع.
+     */
     scopeRows(session, rows) {
       if (!session || !session.user) return [];
-      if (isSuperAdmin(session)) return rows;
+      if (hasAllBranches(session) || isBranchOpenLegacy(session)) return rows;
       const ids = session.user.branchIds || [];
-      if (!ids.length) return rows;
-      if (this.entity.type === "branch") return rows.filter((r) => ids.includes(r.id));
-      if (this.entity.scope !== "branch") return rows;
+      if (this.entity.type === "branch") return ids.length ? rows.filter((r) => ids.includes(r.id)) : [];
+      if (!ids.length) return rows.filter((r) => !r.branchId);
       return rows.filter((r) => !r.branchId || ids.includes(r.branchId));
     }
     assertBranchAccess(session, branchId) {
       if (!session || !session.user) throw new PermissionError(this.permissions.read, "يجب تسجيل الدخول");
-      if (isSuperAdmin(session)) return true;
+      if (hasAllBranches(session) || isBranchOpenLegacy(session)) return true;
       const ids = session.user.branchIds || [];
-      if (!ids.length) return true;
+      if (!ids.length) {
+        throw new PermissionError(this.permissions.read, "حسابك غير مرتبط بأي فرع — راجع المدير لربطه بفرع");
+      }
       if (branchId && !ids.includes(branchId)) {
         throw new PermissionError(this.permissions.read, "لا تملك صلاحية على هذا الفرع");
       }
@@ -3500,6 +3635,48 @@ textarea.input { resize: vertical; }
         }
         if (relinked.length) await storage.bulkPut("item", relinked);
         return { categoriesCreated: missing.length, itemsLinked: relinked.length };
+      }
+    },
+    {
+      version: 5,
+      name: "branch-scope-grandfather",
+      description: "تشديد نطاق الفروع للحسابات الجديدة فقط: كل حساب قائم بلا فروع يُوسم legacyOpenBranches ليبقى على سلوكه الحالي تمامًا، ويُسجَّل في سجل التغييرات ويظهر كتنبيه في شاشة الموظفين حتى يربطه المالك بفرع. لا يُخمَّن فرع ولا يُمنح الحساب كل الفروع. آمنة عند التكرار.",
+      async up(storage, _ctx) {
+        const users = (await storage.getAll("user")).filter((row) => !row.deleted);
+        const roles = await storage.getAll("role");
+        const now = nowISO();
+        const fixed = [];
+        const auditRows = [];
+        for (const user of users) {
+          if (user.legacyOpenBranches === true) continue;
+          if (user.allBranches === true) continue;
+          if (Array.isArray(user.branchIds) && user.branchIds.length) continue;
+          const role = roles.find((r) => r.id === user.roleId) || null;
+          const managesBranches = !!(role && (role.key === "super_admin" || effectivePermissions(role)["branch.manage"] === true));
+          if (managesBranches) continue;
+          fixed.push({ ...user, legacyOpenBranches: true, updatedAt: now, syncState: "pending" });
+          auditRows.push({
+            id: newId("audit"),
+            type: "audit",
+            at: now,
+            userId: "system",
+            userName: "النظام",
+            userRole: "—",
+            action: "branch_grandfather",
+            entityType: "user",
+            entityId: user.id,
+            entityLabel: user.username || user.id,
+            branchId: null,
+            details: "حساب بلا فرع: بقي على سلوكه السابق مؤقتًا (يرى كل الفروع). اربطه بفرع من شاشة الموظفين.",
+            createdAt: now,
+            updatedAt: now,
+            deleted: false,
+            syncState: "pending"
+          });
+        }
+        if (fixed.length) await storage.bulkPut("user", fixed);
+        if (auditRows.length) await storage.bulkPut("audit", auditRows);
+        return { grandfathered: fixed.length };
       }
     }
   ];
@@ -3992,10 +4169,15 @@ textarea.input { resize: vertical; }
     const link = el("a", { href: url, download: filename });
     document.body.appendChild(link);
     link.click();
+    // المهلة تُترك طويلة عن قصد: غلاف أندرويد يقرأ الرابط بعد نقرة التنزيل،
+    // وإلغاؤه مبكرًا (كان 500 مللي) يقطع الملفات الكبيرة على الأجهزة البطيئة.
     setTimeout(() => {
-      URL.revokeObjectURL(url);
+      try {
+        URL.revokeObjectURL(url);
+      } catch (err) {
+      }
       link.remove();
-    }, 500);
+    }, 5000);
     return filename;
   }
   function progressBar(value, max) {
@@ -4469,8 +4651,10 @@ textarea.input { resize: vertical; }
       event.preventDefault();
       errorBox.hidden = true;
       submit.disabled = true;
+      const typedUser = username.value.trim();
       try {
-        const typedUser = username.value.trim();
+        // القفل قبل المسارين معًا: المحلي والاحتياطي السحابي — لا يُتجاوز بتجربة الثانية
+        await ctx2.auth.throttle.assertAllowed(typedUser);
         const localUsers = await ctx2.auth.users();
         let session = null;
         if (!localUsers.length) {
@@ -4479,6 +4663,7 @@ textarea.input { resize: vertical; }
           try {
             session = await ctx2.auth.login(typedUser, password.value);
           } catch (err) {
+            if (err && err.code === "LOGIN_LOCKED") throw err;
             // كلمة مرور قد تكون أُعيد تعيينها من جهاز المالك: نتحقق من السحابة ونحدّث السجل المحلي
             const reachable = ctx2.cloud && ctx2.cloud.isConfigured() && (typeof navigator === "undefined" || navigator.onLine !== false);
             if (!reachable) throw err;
@@ -4489,8 +4674,15 @@ textarea.input { resize: vertical; }
             }
           }
         }
+        await ctx2.auth.throttle.noteSuccess(typedUser);
         await onSuccess(session);
       } catch (err) {
+        if (!(err && err.code === "LOGIN_LOCKED")) {
+          try {
+            await ctx2.auth.throttle.noteFailure(typedUser);
+          } catch (throttleErr) {
+          }
+        }
         errorBox.hidden = false;
         errorBox.textContent = err && err.message ? err.message : "تعذر تسجيل الدخول";
         toast(err.message || "تعذر تسجيل الدخول", "danger");
@@ -4742,11 +4934,11 @@ textarea.input { resize: vertical; }
     const items = await itemRepo.list(session, { sortKey: "name", sortDir: "asc" });
     const inv = ctx2.services.inventory || {};
     const stockOf2 = inv.stockOf || ((item, branchId) => Number((item.stockByBranch || {})[branchId] || 0));
+    // لا رجوع تلقائي إلى «كل الفروع»: الفروع هنا مصفّاة أصلًا بنطاق المستخدم
     const allowedBranches = (() => {
       const ids = session.user && session.user.branchIds || [];
-      if (!ids.length) return branches;
-      const mine = branches.filter((b) => ids.includes(b.id));
-      return mine.length ? mine : branches;
+      if (!ids.length || hasAllBranches(session) || isBranchOpenLegacy(session)) return branches;
+      return branches.filter((b) => ids.includes(b.id));
     })();
     const state = {
       query: "",
@@ -7005,10 +7197,18 @@ textarea.input { resize: vertical; }
 
   // ../energy-gym/js/core/exporters.js
   var UTF8_BOM = "\uFEFF";
+  /**
+   * خلية CSV آمنة: أي نص يبدأ بـ = + - @ أو tab/CR يُسبق بفاصلة عليا حتى لا ينفّذه
+   * Excel كمعادلة (CSV formula injection). الأرقام تبقى أرقامًا (مثل -150)، وأرقام
+   * الهاتف الدولية (‎+2012…) تُستثنى لأنها بيانات لا معادلات.
+   */
   function escapeCell(value) {
     const s = value === null || value === void 0 ? "" : String(value);
-    if (/[",\r\n;]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-    return s;
+    const isNumeric = s !== "" && isFinite(Number(s)) && !/^0\d+/.test(s);
+    const phoneLike = /^\+\d[\d\s().-]{6,}$/.test(s);
+    const safe = !isNumeric && !phoneLike && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+    if (/[",\r\n;]/.test(safe)) return `"${safe.replace(/"/g, '""')}"`;
+    return safe;
   }
   function toCSV(columns, rows, { delimiter = ",", includeBom = true } = {}) {
     const header = columns.map((c) => escapeCell(c.label)).join(delimiter);
@@ -7018,7 +7218,11 @@ textarea.input { resize: vertical; }
     return `${includeBom ? UTF8_BOM : ""}${[header, ...body].join("\r\n")}\r
 `;
   }
-  function parseCSV(text) {
+  /**
+   * محلّل CSV: الفاصل قابل للتحديد (فاصلة أو فاصلة منقوطة)، وسطر جديد يقبل CRLF
+   * أو LF أو CR وحده — بعض ملفات Excel العربية تُصدَّر بـ ; وبـ CR فقط.
+   */
+  function parseCSV(text, { delimiter = "," } = {}) {
     const src = String(text === null || text === void 0 ? "" : text).replace(/^\uFEFF/, "");
     const rows = [];
     let row = [];
@@ -7035,10 +7239,15 @@ textarea.input { resize: vertical; }
         } else field2 += ch;
       } else if (ch === '"') {
         inQuotes = true;
-      } else if (ch === ",") {
+      } else if (ch === delimiter) {
         row.push(field2);
         field2 = "";
       } else if (ch === "\r") {
+        if (src[i + 1] === "\n") i += 1;
+        row.push(field2);
+        rows.push(row);
+        row = [];
+        field2 = "";
       } else if (ch === "\n") {
         row.push(field2);
         rows.push(row);
@@ -9321,14 +9530,30 @@ var module_default5 = {
             type: "multiselect",
             options: branches.map((b) => ({ value: b.id, label: b.name })),
             value: user ? user.branchIds : [],
-            hint: "اتركه فارغًا للسماح بكل الفروع"
+            hint: "بلا فروع = بلا وصول لبيانات أي فرع. الحسابات الجديدة يجب أن تُربط بفرع واحد على الأقل."
           }),
+          isSuperAdmin(session) ? field({
+            name: "allBranches",
+            label: "استثناء: السماح بكل الفروع (بما فيها الفروع المضافة لاحقًا)",
+            type: "checkbox",
+            value: user ? user.allBranches === true : false
+          }) : null,
           user ? null : field({ name: "password", label: "كلمة المرور الأولية", type: "password", required: true, hint: "8 أحرف على الأقل — يطلب تغييرها عند أول دخول" }),
           field({ name: "active", label: "الحساب مفعّل", type: "checkbox", value: user ? user.active !== false : true })
         ].filter(Boolean),
         submitLabel: user ? "حفظ" : "إنشاء المستخدم",
         onCancel: () => dialog.close(),
         onSubmit: async (values) => {
+          const role = roles.find((r) => r.id === values.roleId) || null;
+          const managesBranches = !!(role && (role.key === "super_admin" || effectivePermissions(role)["branch.manage"] === true));
+          const branchIds = Array.isArray(values.branchIds) ? values.branchIds.filter(Boolean) : [];
+          // الحسابات الجديدة فقط: بلا فرع = بلا وصول. الحسابات القائمة لا تُحجب عن الحفظ.
+          if (!user && !managesBranches && values.allBranches !== true && !branchIds.length) {
+            throw new ValidationError("اختر فرعًا واحدًا على الأقل لهذا الحساب — الحساب الجديد بلا فروع لا يرى بيانات أي فرع");
+          }
+          values = { ...values, branchIds, allBranches: values.allBranches === true };
+          // بمجرد ربط الحساب بفرع (أو منحه كل الفروع صراحةً) تنتهي حالة «حساب قديم بلا فرع»
+          if (branchIds.length || values.allBranches === true) values.legacyOpenBranches = false;
           if (user) {
             const { password, ...rest } = values;
             await userRepo.update(session, user.id, rest);
@@ -9419,7 +9644,18 @@ var module_default5 = {
         // سجل بدور غير معروف لا يُخفى: يظهر بعلامة تحتاج مراجعة بدل أن يختفي بلا أثر
         return el("span", { class: "badge tone-warn", text: row.roleId ? "دور غير معروف" : "بدون دور" });
       } },
-      { key: "branchIds", label: "الفروع", render: (row) => (row.branchIds || []).length ? el("div", { class: "tags" }, row.branchIds.map((id) => el("span", { class: "tag", text: branchNames.get(id) || "—" }))) : el("span", { class: "muted small", text: "كل الفروع" }) },
+      { key: "branchIds", label: "الفروع", render: (row) => {
+        if ((row.branchIds || []).length) {
+          return el("div", { class: "tags" }, row.branchIds.map((id) => el("span", { class: "tag", text: branchNames.get(id) || "—" })));
+        }
+        if (row.allBranches === true) return el("span", { class: "muted small", text: "كل الفروع" });
+        const rowRole = roles.find((r) => r.id === row.roleId) || null;
+        if (rowRole && (rowRole.key === "super_admin" || effectivePermissions(rowRole)["branch.manage"] === true)) {
+          return el("span", { class: "muted small", text: "كل الفروع (صلاحية الدور)" });
+        }
+        if (row.legacyOpenBranches === true) return badge("بلا فرع — يرى الكل مؤقتًا", "warn");
+        return badge("بلا فروع — لا يرى بيانات", "warn");
+      } },
       { key: "active", label: "الحالة", render: (row) => badge(row.active !== false ? "مفعّل" : "موقوف", row.active !== false ? "success" : "muted") },
       {
         key: "actions",
@@ -9518,6 +9754,28 @@ var module_default5 = {
           active: tab,
           onSelect: (key) => shell2.navigate(`staff/${key}`)
         }),
+        tab === "users" ? (() => {
+          const roleManagesBranches = (u) => {
+            const role = roles.find((r) => r.id === u.roleId) || null;
+            return !!(role && (role.key === "super_admin" || effectivePermissions(role)["branch.manage"] === true));
+          };
+          // السوبر أدمن ومن يملك إدارة الفروع يرون كل الفروع بحكم دورهم، فلا حاجة لربطهم
+          const unassigned = users.filter((u) => !(u.branchIds || []).length && u.allBranches !== true && !roleManagesBranches(u));
+          if (!unassigned.length) return null;
+          return card({
+            title: "حسابات بلا فرع — تحتاج ربطًا",
+            subtitle: `${unassigned.length} حساب لم يُربط بأي فرع بعد`,
+            tone: "warn",
+            children: [
+              el("p", { class: "muted small", text: "هذه الحسابات أُنشئت قبل تشديد نطاق الفروع، وما زالت ترى كل الفروع كما كانت. اربط كل حساب بفرعه من زر «تعديل» حتى تصبح البيانات مقصورة على فرعه." }),
+              el("div", { class: "stack tight" }, unassigned.map((u) => el("div", { class: "row-actions" }, [
+                el("strong", { text: u.displayName || u.username }),
+                el("span", { class: "muted small", text: roleNames.get(u.roleId) || "دور غير معروف" }),
+                can(session, "user.manage") ? btn({ label: "ربط بفرع", variant: "primary small", onClick: () => openUserForm(u) }) : null
+              ])))
+            ]
+          });
+        })() : null,
         tab === "users" ? card({ title: "المستخدمون", children: [table({ columns: userColumns, rows: users })] }) : null,
         tab === "roles" ? card({ title: "الأدوار", subtitle: "صلاحيات دقيقة لكل دور — الفحص يتم في طبقة البيانات", children: [table({ columns: roleColumns, rows: roles })] }) : null,
         tab === "audit" ? card({ title: "سجل التغييرات", subtitle: "من أنشأ وعدّل وحذف، ومن شغّل الجرد، ومن غيّر الصلاحيات", children: [auditHost] }) : null
@@ -9559,7 +9817,7 @@ var module_default5 = {
     replace: "استبدال كامل (يمسح البيانات الحالية ويستبدلها)",
     merge: "دمج ذكي حسب updatedAt مع سجل تعارضات"
   };
-  async function exportAll(storage, { deviceId = "local-device", appVersion = "1.0.0" } = {}) {
+  async function exportAll(storage, { deviceId = "local-device", appVersion = APP_VERSION } = {}) {
     const data = {};
     const counts = {};
     for (const type of entityTypes()) {
@@ -9599,7 +9857,7 @@ var module_default5 = {
       schemaVersion: SCHEMA_VERSION,
       kind: "energy-gym-manual-sync",
       app: "Energy GYM",
-      appVersion: "1.0.0",
+      appVersion: APP_VERSION,
       deviceId: ctx2.deviceId,
       exportedAt: nowISO(),
       updatedAt: nowISO(),
@@ -9607,56 +9865,124 @@ var module_default5 = {
       data
     };
   }
+  /** يحوّل أي تاريخ إلى مللي ثانية، ويرفض NaN بدل أن يقارن به (NaN > NaN = false دائمًا) */
+  function toMs(value) {
+    const t = new Date(value || 0).getTime();
+    return Number.isFinite(t) ? t : 0;
+  }
   function validateBundle(bundle) {
     if (!bundle || typeof bundle !== "object") throw new Error("الملف غير صالح: ليس JSON لكائن");
     if (!("schemaVersion" in bundle)) throw new Error("الملف لا يحتوي على schemaVersion");
     const version = Number(bundle.schemaVersion);
-    if (!isFinite(version)) throw new Error("schemaVersion غير رقمي");
+    if (!Number.isFinite(version) || version < 1) throw new Error("schemaVersion غير صالح: يجب أن يكون رقمًا 1 أو أكبر");
     if (version > SCHEMA_VERSION) {
       throw new Error(`إصدار المخطط ${version} أحدث من إصدار التطبيق ${SCHEMA_VERSION}. حدّث التطبيق أولًا.`);
     }
     const data = bundle.data || bundle.records || null;
     if (!data || typeof data !== "object") throw new Error("الملف لا يحتوي على بيانات (data)");
+    const knownTypes = new Set(entityTypes());
     const normalized = {};
+    const ignoredTypes = [];
+    let invalidRows = 0;
+    const accept = (type, rows) => {
+      if (!knownTypes.has(type)) {
+        if (!ignoredTypes.includes(type)) ignoredTypes.push(type);
+        return;
+      }
+      const clean = (rows || []).filter((row) => {
+        const ok = row && typeof row === "object" && !Array.isArray(row) && typeof row.id === "string" && row.id.trim() !== "";
+        if (!ok) invalidRows += 1;
+        return ok;
+      });
+      if (clean.length) normalized[type] = (normalized[type] || []).concat(clean);
+    };
     if (Array.isArray(data)) {
       for (const row of data) {
-        if (!row || !row.type) continue;
-        if (!normalized[row.type]) normalized[row.type] = [];
-        normalized[row.type].push(row);
+        if (!row || !row.type) {
+          invalidRows += 1;
+          continue;
+        }
+        accept(String(row.type), [row]);
       }
     } else {
       for (const type of Object.keys(data)) {
         if (!Array.isArray(data[type])) continue;
-        normalized[type] = data[type];
+        accept(type, data[type]);
       }
     }
     if (!Object.keys(normalized).length) throw new Error("لا توجد سجلات قابلة للاستيراد في الملف");
-    return { schemaVersion: version, data: normalized, exportedAt: bundle.exportedAt || null, kind: bundle.kind || "unknown" };
+    return {
+      schemaVersion: version,
+      data: normalized,
+      exportedAt: bundle.exportedAt || null,
+      kind: bundle.kind || "unknown",
+      ignoredTypes,
+      invalidRows
+    };
   }
+
   async function importAll(storage, bundle, { mode = "merge", session = null, audit = null } = {}) {
     const parsed = validateBundle(bundle);
     const result = {
       mode,
+      requestedMode: mode,
+      modeForced: false,
+      notice: "",
       schemaVersion: parsed.schemaVersion,
       imported: 0,
       skipped: 0,
       replaced: 0,
       conflicts: [],
       requiresRelogin: false,
-      types: {}
+      types: {},
+      ignoredTypes: parsed.ignoredTypes || [],
+      invalidRows: parsed.invalidRows || 0
     };
+    // حزمة المزامنة اليدوية لا تحتوي user/role أبدًا: استبدالها يمسح الحسابات ويقفل الدخول.
+    // لذلك تُحوَّل دائمًا إلى دمج، ولو طلب المستخدم الاستبدال.
+    if (mode === "replace" && parsed.kind === "energy-gym-manual-sync") {
+      mode = "merge";
+      result.mode = "merge";
+      result.modeForced = true;
+      result.notice = "ملف المزامنة اليدوية لا يحتوي الحسابات، فتم تحويل الاستيراد إلى دمج بدل الاستبدال حتى لا تُقفل حسابات الدخول.";
+    }
     if (mode === "replace") {
-      for (const type of entityTypes()) {
-        if (type === "audit" || type === "conflict") continue;
-        result.replaced += await storage.clearType(type);
+      const incomingTypes = Object.keys(parsed.data);
+      // لا نمسح أي نوع لا يأتي في الملف: بياناته لا تُستعاد بعده. أهمها user و role.
+      const targets = entityTypes().filter(
+        (type) => type !== "audit" && type !== "conflict" && incomingTypes.includes(type)
+      );
+      // نسخة مؤقتة من كل ما سيُمسح: أي فشل في الكتابة يعيد البيانات كما كانت
+      const snapshot = /* @__PURE__ */ new Map();
+      for (const type of targets) snapshot.set(type, await storage.getAll(type));
+      try {
+        for (const type of targets) result.replaced += await storage.clearType(type);
+        for (const type of incomingTypes) {
+          const rows = parsed.data[type].map((row) => ({ ...row, type, syncState: row.syncState || "pending" }));
+          await storage.bulkPut(type, rows);
+          result.types[type] = rows.length;
+          result.imported += rows.length;
+        }
+      } catch (err) {
+        const restoreErrors = [];
+        for (const [type, rows] of snapshot.entries()) {
+          try {
+            await storage.clearType(type);
+            if (rows.length) await storage.bulkPut(type, rows);
+          } catch (restoreErr) {
+            restoreErrors.push(`${type}: ${restoreErr.message}`);
+          }
+        }
+        const wrapped = new Error(
+          restoreErrors.length
+            ? `فشل الاستيراد، وتعذرت استعادة بعض الأنواع (${restoreErrors.join("، ")}). لا تغلق التطبيق وصدّر نسخة احتياطية فورًا.`
+            : `فشل الاستيراد وأُعيدت البيانات السابقة كما كانت: ${err.message}`
+        );
+        wrapped.code = "IMPORT_ROLLED_BACK";
+        wrapped.cause = err;
+        throw wrapped;
       }
-      for (const type of Object.keys(parsed.data)) {
-        const rows = parsed.data[type].map((row) => ({ ...row, type, syncState: row.syncState || "pending" }));
-        await storage.bulkPut(type, rows);
-        result.types[type] = rows.length;
-        result.imported += rows.length;
-      }
-      result.requiresRelogin = true;
+      result.requiresRelogin = incomingTypes.includes("user");
     } else {
       for (const type of Object.keys(parsed.data)) {
         const incoming = parsed.data[type];
@@ -9670,8 +9996,8 @@ var module_default5 = {
             toWrite.push({ ...row, type, syncState: "pending" });
             continue;
           }
-          const localAt = new Date(current.updatedAt || 0).getTime();
-          const incomingAt = new Date(row.updatedAt || 0).getTime();
+          const localAt = toMs(current.updatedAt);
+          const incomingAt = toMs(row.updatedAt);
           if (incomingAt > localAt) {
             toWrite.push({ ...row, type, syncState: "pending" });
           } else if (incomingAt < localAt) {
@@ -9711,11 +10037,12 @@ var module_default5 = {
         entityType: "system_meta",
         entityId: "import",
         entityLabel: "استيراد بيانات",
-        details: `الوضع: ${mode} — تم استيراد ${result.imported} سجل، تم تجاوز ${result.skipped}، تعارضات ${result.conflicts.length}`
+        details: `الوضع: ${mode}${result.modeForced ? " (تم التحويل من استبدال)" : ""} — تم استيراد ${result.imported} سجل، تم تجاوز ${result.skipped}، تعارضات ${result.conflicts.length}`
       });
     }
     return result;
   }
+
   async function conflictLog(storage, limit = 200) {
     const rows = await storage.getAll("conflict");
     return rows.filter((r) => !r.deleted).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, limit);
@@ -10256,7 +10583,7 @@ var module_default5 = {
       const resultHost = el("div");
       async function doExport() {
         const bundle = await exportAll(ctx2.storage, { deviceId: ctx2.deviceId });
-        downloadFile(`energy-gym-backup-${nowISO().slice(0, 10)}.json`, JSON.stringify(bundle, null, 2), "application/json;charset=utf-8");
+        downloadFile(`energy-gym-backup-${dayKey(/* @__PURE__ */ new Date())}.json`, JSON.stringify(bundle, null, 2), "application/json;charset=utf-8");
         toast(`تم تصدير ${Object.values(bundle.counts).reduce((a, b) => a + b, 0)} سجل`, "success");
       }
       async function doImport() {
@@ -10370,18 +10697,18 @@ var module_default5 = {
       }
       const doJSON = async () => {
         const bundle = await playersService.exportCustomersJSON(session);
-        downloadFile(`energy-gym-customers-${nowISO().slice(0, 10)}.json`, JSON.stringify(bundle, null, 2), "application/json;charset=utf-8");
+        downloadFile(`energy-gym-customers-${dayKey(/* @__PURE__ */ new Date())}.json`, JSON.stringify(bundle, null, 2), "application/json;charset=utf-8");
         toast(`تم تصدير ${bundle.count} عميل`, "success");
       };
       const doCSV = async () => {
         const csv = await playersService.exportCustomersCSV(session);
-        downloadFile(`energy-gym-customers-${nowISO().slice(0, 10)}.csv`, csv, "text/csv;charset=utf-8");
+        downloadFile(`energy-gym-customers-${dayKey(/* @__PURE__ */ new Date())}.csv`, csv, "text/csv;charset=utf-8");
         toast("تم تصدير CSV — جاهز لـ Excel بالعربية", "success");
       };
       const doFullCSV = async () => {
         const csv = await playersService.exportPlayersFullCSV(session);
         const summary = playersService.playerCsvSummary(csv);
-        downloadFile(`energy-gym-players-${nowISO().slice(0, 10)}.csv`, csv, "text/csv;charset=utf-8");
+        downloadFile(`energy-gym-players-${dayKey(/* @__PURE__ */ new Date())}.csv`, csv, "text/csv;charset=utf-8");
         toast(`تم تصدير ${summary.rows} لاعب × ${summary.columns} عمود — رؤوس عربية وUTF-8 مع BOM`, "success");
       };
       const doMapping = () => {
@@ -10439,6 +10766,7 @@ var module_default5 = {
           children: [
             el("p", { text: "Energy GYM — تطبيق ويب تثبيتي يعمل بدون إنترنت لإدارة سلسلة صالات رياضية. البيانات محلية بالكامل على هذا الجهاز حتى تُفعّل المزامنة." }),
             el("div", { class: "grid cols-3" }, [
+              kv("إصدار التطبيق", APP_VERSION),
               kv("إصدار المخطط", String(SCHEMA_VERSION)),
               kv("الوحدات المسجلة", String(modules.length)),
               kv("آخر تحديث", formatDate(nowISO()))
@@ -10481,7 +10809,7 @@ var module_default5 = {
       const doExport = async () => {
         const bundle = await exportManualSyncBundle(ctx2, session);
         const total = Object.values(bundle.counts).reduce((a, b) => a + b, 0);
-        downloadFile(`energy-gym-manual-sync-${nowISO().slice(0, 10)}.json`, JSON.stringify(bundle, null, 2), "application/json;charset=utf-8");
+        downloadFile(`energy-gym-manual-sync-${dayKey(/* @__PURE__ */ new Date())}.json`, JSON.stringify(bundle, null, 2), "application/json;charset=utf-8");
         toast(`تم تصدير ${total} سجل — أرسل الملف للمالك ليستورده على جهازه`, "success");
       };
       const doImport = async () => {
@@ -11035,19 +11363,46 @@ var module_default5 = {
       return null;
     }
   }
+  /** رمز جلسة عشوائي يُخزَّن في localStorage وفي IndexedDB معًا: تعديل علامة
+   *  localStorage وحدها (لتغيير المستخدم) لا يكفي لاستعادة جلسة بلا كلمة مرور. */
+  var SESSION_TOKEN_KEY = "sessionToken";
+  function newSessionToken() {
+    try {
+      const bytes = new Uint8Array(16);
+      const c = globalThis.crypto || (typeof window !== "undefined" ? window.crypto : null);
+      if (!c || typeof c.getRandomValues !== "function") return "";
+      c.getRandomValues(bytes);
+      return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    } catch (err) {
+      return "";
+    }
+  }
   function saveSessionMarker(userId) {
     const store = sessionStore();
-    if (!store) return;
-    try {
-      store.setItem(SESSION_KEY, JSON.stringify({ userId, expiresAt: Date.now() + SESSION_TTL_HOURS * 3600 * 1000 }));
-    } catch (err) {
-      // مساحة ممتلئة أو وضع خاص — الجلسة تبقى في الذاكرة فقط
+    const token = newSessionToken();
+    const expiresAt = Date.now() + SESSION_TTL_HOURS * 3600 * 1000;
+    if (store) {
+      try {
+        store.setItem(SESSION_KEY, JSON.stringify({ userId, token, expiresAt }));
+      } catch (err) {
+        // مساحة ممتلئة أو وضع خاص — الجلسة تبقى في الذاكرة فقط
+      }
     }
+    try {
+      if (ctx && ctx.storage) ctx.storage.setMeta(SESSION_TOKEN_KEY, { userId, token, at: Date.now() });
+    } catch (err) {
+    }
+    return token;
   }
   function clearSessionMarker() {
     const store = sessionStore();
-    if (!store) return;
-    try { store.removeItem(SESSION_KEY); } catch (err) { /* تجاهل */ }
+    if (store) {
+      try { store.removeItem(SESSION_KEY); } catch (err) { /* تجاهل */ }
+    }
+    try {
+      if (ctx && ctx.storage) ctx.storage.setMeta(SESSION_TOKEN_KEY, null);
+    } catch (err) {
+    }
   }
   /** الجلسة تبقى ١٢ ساعة بلا إنترنت وبعد إغلاق التطبيق، ثم تُطلب كلمة المرور مرة أخرى */
   function readSessionMarker() {
@@ -11068,11 +11423,33 @@ var module_default5 = {
       return null;
     }
   }
+  /**
+   * قرار استعادة الجلسة قبل قراءة المستخدم:
+   * ok = العلامة والرمز المخزَّن متطابقان، adopt = ترقية من نسخة سابقة بلا رمز (تُثبَّت مرة واحدة)،
+   * reject = علامة معدّلة يدويًا (مستخدم مختلف أو رمز مختلف) فلا تُستعاد الجلسة.
+   */
+  function sessionMarkerVerdict(marker, stored) {
+    if (!marker || !marker.userId) return "reject";
+    if (stored && typeof stored === "object") {
+      if (!marker.token || stored.token !== marker.token || stored.userId !== marker.userId) return "reject";
+      return "ok";
+    }
+    return marker.token ? "adopt" : "reject";
+  }
   async function restoreSession() {
     const marker = readSessionMarker();
     const userId = marker ? marker.userId : null;
     if (!userId) return null;
     try {
+      const stored = await ctx.storage.getMeta(SESSION_TOKEN_KEY, null);
+      const verdict = sessionMarkerVerdict(marker, stored);
+      if (verdict === "reject") {
+        clearSessionMarker();
+        return null;
+      }
+      if (verdict === "adopt") {
+        await ctx.storage.setMeta(SESSION_TOKEN_KEY, { userId, token: marker.token, at: Date.now() });
+      }
       return await ctx.auth.restoreSession(userId);
     } catch (err) {
       return null;
@@ -11134,6 +11511,10 @@ var module_default5 = {
   }
   window.addEventListener("error", (event) => {
     if (typeof console !== "undefined") console.error("خطأ غير متوقع:", event.error || event.message);
+  });
+  // رفض Promise غير معالج: يُسجَّل بدل أن يختفي بلا أثر (كان يظهر صامتًا في الإنتاج)
+  window.addEventListener("unhandledrejection", (event) => {
+    if (typeof console !== "undefined") console.error("رفض Promise غير معالج:", event && event.reason ? event.reason : event);
   });
   boot();
 })();

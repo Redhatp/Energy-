@@ -1,5 +1,6 @@
 // sw.js — عامل الخدمة: تخزين مسبق لكل ملفات التطبيق + تنظيف الكاش القديم + عمل كامل دون إنترنت
-const CACHE_VERSION = "energy-gym-v1.4.2-9";
+// يجب أن يطابق APP_VERSION في index.html: CACHE_VERSION = "energy-gym-v" + APP_VERSION
+const CACHE_VERSION = "energy-gym-v1.3.0";
 const CACHE_PREFIX = "energy-gym-";
 // كل ملفات القشرة: التطبيق ملف واحد (index.html) فيه كل الأنماط والسكربتات والأيقونات،
 // مع المانيفست. لا توجد ملفات أخرى في الريبو، فقائمة التخزين المسبق هذه هي القشرة كاملة.
@@ -7,6 +8,10 @@ const PRECACHE_URLS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
+  "./icon-192.png",
+  "./icon-512.png",
+  "./icon-maskable-512.png",
+  "./icon.svg",
 ];
 
 self.addEventListener("install", (event) => {
