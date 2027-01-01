@@ -1007,7 +1007,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   // ../energy-gym/js/core/util.js
   /** رقم إصدار التطبيق — مصدر واحد. يجب أن يطابق CACHE_VERSION في sw.js (v + الرقم). */
-  var APP_VERSION = "1.4.0";
+  var APP_VERSION = "1.5.0";
   function nowISO() {
     return (/* @__PURE__ */ new Date()).toISOString();
   }
@@ -3497,8 +3497,30 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       }
       return clone(row);
     }
+    /**
+     * حدود الباقة: عدد الفروع واللاعبين. تُفحص عند الإنشاء فقط، وبعد وجود جلسة،
+     * فلا تمسّ البذور الأولى ولا القراءة ولا التعديل. بلا إعدادات = بلا حدود.
+     */
+    async assertPlanLimit() {
+      const ctx2 = this.ctx;
+      if (!ctx2 || !ctx2.session || !ctx2.appConfig || !ctx2.licenseState) return true;
+      const plan = String(ctx2.licenseState.plan || "trial");
+      const limits = (ctx2.appConfig.limitsByPlan || {})[plan];
+      if (!limits) return true;
+      const key = this.type === "branch" ? "maxBranches" : this.type === "player" ? "maxPlayers" : null;
+      if (!key) return true;
+      const limit = Number(limits[key]);
+      if (!Number.isFinite(limit) || limit <= 0) return true;
+      const rows = await this.storage.getAll(this.type);
+      const live = rows.filter((row) => !row.deleted).length;
+      if (live >= limit) {
+        throw new ValidationError(`وصلت للحد الأقصى في باقتك (${limit}). تواصل مع الدعم لترقية الباقة، وبياناتك كلها محفوظة كما هي.`);
+      }
+      return true;
+    }
     async create(session, data, extra = {}) {
       this.requireWrite(session, "create");
+      await this.assertPlanLimit();
       const now = nowISO();
       const record = this.validate({ ...data, id: void 0, createdAt: void 0 }, null);
       record.id = newId(this.type);
@@ -3768,6 +3790,19 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       if (events) await events.emit("license.changed", { state: ctx2.licenseState, result });
       return result;
     };
+    ctx2.appConfig = null;
+    ctx2.loadAppConfig = async () => {
+      const cached = await readCachedAppConfig(adapter);
+      ctx2.appConfig = cached || defaultAppConfig();
+      return ctx2.appConfig;
+    };
+    ctx2.refreshAppConfig = async (options = {}) => {
+      const result = await refreshAppConfigFromCloud(ctx2);
+      if (result && result.ok && result.config) ctx2.appConfig = result.config;
+      else if (!ctx2.appConfig) ctx2.appConfig = (await readCachedAppConfig(adapter)) || defaultAppConfig();
+      if (events) await events.emit("appconfig.changed", { config: ctx2.appConfig, result });
+      return result;
+    };
     ctx2.setSession = (session) => {
       ctx2.session = session;
       return session;
@@ -3974,6 +4009,224 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     }
   }
 
+  // ../energy-gym/js/core/app-config.js
+  // =====================================================================
+  // إعدادات المطوّر العامة (appConfig/global) — قراءة واحدة عند الفتح أو بالزر.
+  //   • تُخزَّن محليًا فتعمل بلا إنترنت، ولا تُطبَّق إلا إذا كان رقم نسختها أعلى
+  //     من المحفوظة (وثيقة مكررة أو معادة لا تُحرّك الشاشات).
+  //   • تفشل مفتوحة: أي خطأ في القراءة أو الشكل = تجاهل الإعدادات وإظهار كل الشاشات.
+  //   • السوبر أدمن يرى كل شيء دائمًا، والإعدادات وبوابة اللاعب لا تُعطَّل عن بعد.
+  //   • لا يُنفَّذ أي كود قادم من الإعدادات: الأقسام المخصصة من قوالب جاهزة فقط.
+  // =====================================================================
+  var APP_CONFIG_META_KEY = "appConfigCache";
+  var APP_CONFIG_DOC = "appConfig/global";
+  var APP_CONFIG_MAX_SECTIONS = 12;
+  var APP_CONFIG_TONES = ["info", "warn", "danger", "success"];
+  /** الإعدادات الافتراضية: كل الوحدات مفعّلة بترتيبها المعتاد — لا قيود ولا حجب */
+  function defaultAppConfig() {
+    const modules = {};
+    for (const mod of MODULES) {
+      modules[mod.id] = { enabled: true, order: mod.order || 100, label: mod.title || mod.id, plans: null };
+    }
+    return {
+      configVersion: 0,
+      modules,
+      maintenance: { enabled: false, message: "" },
+      announcement: { enabled: false, title: "", body: "", tone: "info" },
+      minAppVersion: "",
+      support: { whatsapp: "", label: "" },
+      limitsByPlan: {},
+      customSections: [],
+      source: "default"
+    };
+  }
+  function configText(value, max) {
+    if (typeof value !== "string") return "";
+    return value.trim().slice(0, max);
+  }
+  /**
+   * يتحقق من شكل الإعدادات ويبني نسخة آمنة. أي خلل جوهري يعيد null،
+   * أي أن التطبيق يتجاهل الوثيقة ويعمل بإعداداته الافتراضية.
+   */
+  function normalizeAppConfig(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const version = Number(raw.configVersion);
+    if (!Number.isFinite(version) || version < 1) return null;
+    const out = defaultAppConfig();
+    out.configVersion = Math.floor(version);
+    out.source = "cloud";
+    const modules = raw.modules && typeof raw.modules === "object" && !Array.isArray(raw.modules) ? raw.modules : {};
+    for (const id of Object.keys(modules)) {
+      if (!out.modules[id]) continue;
+      const entry = modules[id] && typeof modules[id] === "object" ? modules[id] : {};
+      const plans = Array.isArray(entry.plans)
+        ? entry.plans.filter((p) => typeof p === "string" && p.length < 20)
+        : null;
+      out.modules[id] = {
+        enabled: entry.enabled !== false,
+        order: Number.isFinite(Number(entry.order)) ? Number(entry.order) : out.modules[id].order,
+        label: configText(entry.label, 40) || out.modules[id].label,
+        plans: plans && plans.length ? plans : null
+      };
+    }
+    // لا يمكن تعطيل الإعدادات أو بوابة اللاعب عن بعد: التطبيق يجب أن يبقى قابلًا للإدارة
+    out.modules.settings = { ...out.modules.settings, enabled: true };
+    if (out.modules.my) out.modules.my = { ...out.modules.my, enabled: true };
+    const maint = raw.maintenance && typeof raw.maintenance === "object" ? raw.maintenance : {};
+    out.maintenance = { enabled: maint.enabled === true, message: configText(maint.message, 300) };
+    const ann = raw.announcement && typeof raw.announcement === "object" ? raw.announcement : {};
+    out.announcement = {
+      enabled: ann.enabled === true,
+      title: configText(ann.title, 80),
+      body: configText(ann.body, 400),
+      tone: APP_CONFIG_TONES.includes(ann.tone) ? ann.tone : "info"
+    };
+    out.minAppVersion = configText(raw.minAppVersion, 20);
+    const support = raw.support && typeof raw.support === "object" ? raw.support : {};
+    out.support = { whatsapp: configText(support.whatsapp, 24), label: configText(support.label, 60) };
+    const limits = raw.limitsByPlan && typeof raw.limitsByPlan === "object" ? raw.limitsByPlan : {};
+    for (const plan of Object.keys(limits)) {
+      const row = limits[plan] && typeof limits[plan] === "object" ? limits[plan] : null;
+      if (!row) continue;
+      const clean = {};
+      for (const key of ["maxBranches", "maxPlayers"]) {
+        const n = Number(row[key]);
+        if (Number.isFinite(n) && n > 0) clean[key] = Math.floor(n);
+      }
+      if (Object.keys(clean).length) out.limitsByPlan[plan] = clean;
+    }
+    const sections = Array.isArray(raw.customSections) ? raw.customSections : [];
+    out.customSections = sections
+      .filter((s) => s && typeof s === "object" && typeof s.id === "string" && /^[a-z0-9_-]{2,32}$/.test(s.id))
+      .slice(0, APP_CONFIG_MAX_SECTIONS)
+      .map((s, index) => ({
+        id: s.id,
+        label: configText(s.label, 40) || s.id,
+        order: Number.isFinite(Number(s.order)) ? Number(s.order) : 90 + index,
+        enabled: s.enabled !== false,
+        type: s.type === "info_cards" ? "info_cards" : "info_cards",
+        items: (Array.isArray(s.items) ? s.items : [])
+          .slice(0, 30)
+          .map((item) => ({ title: configText(item && item.title, 80), body: configText(item && item.body, 800) }))
+          .filter((item) => item.title || item.body)
+      }));
+    return out;
+  }
+  /** تُطبَّق الإعدادات فقط إذا كانت نسختها أعلى من المحفوظة (وثيقة مكررة أو معادة لا تُحرّك شيئًا) */
+  function shouldApplyConfig(cached, incoming) {
+    if (!incoming) return false;
+    if (!cached) return true;
+    return Number(incoming.configVersion) > Number(cached.configVersion || 0);
+  }
+  async function readCachedAppConfig(storage) {
+    try {
+      const cached = await storage.getMeta(APP_CONFIG_META_KEY, null);
+      if (!cached || typeof cached !== "object") return null;
+      const normalized = normalizeAppConfig(cached.config || cached);
+      if (!normalized) return null;
+      normalized.source = cached.source || "cache";
+      return normalized;
+    } catch (err) {
+      return null;
+    }
+  }
+  async function saveCachedAppConfig(storage, config) {
+    try {
+      await storage.setMeta(APP_CONFIG_META_KEY, { config, savedAt: nowISO() });
+    } catch (err) {
+    }
+    return config;
+  }
+  /**
+   * الوحدة مسموحة؟ أي وحدة غير مذكورة في الإعدادات = مسموحة.
+   * القيود تُطبَّق على الجميع ما عدا السوبر أدمن (يُفحص قبل النداء).
+   */
+  function moduleAllowedByConfig(config, moduleId, licenseState) {
+    if (!config || !config.modules) return true;
+    const entry = config.modules[moduleId];
+    if (!entry) return true;
+    if (entry.enabled === false) return false;
+    if (Array.isArray(entry.plans) && entry.plans.length) {
+      const plan = String((licenseState && licenseState.plan) || "trial");
+      if (!entry.plans.includes(plan)) return false;
+    }
+    return true;
+  }
+  function configNavExtras(config) {
+    if (!config || !Array.isArray(config.customSections)) return [];
+    return config.customSections
+      .filter((s) => s.enabled !== false && s.items.length)
+      .map((s) => ({ path: `custom/${s.id}`, label: s.label, shortLabel: s.label, icon: "📄", order: s.order, moduleId: "custom", custom: true }));
+  }
+  /** قراءة واحدة من Firestore: الإعدادات العامة + تجاوز اختياري لهذه السلسلة */
+  async function refreshAppConfigFromCloud(ctx2) {
+    const cloud = ctx2 && ctx2.cloud;
+    if (!cloud || typeof cloud.isConfigured !== "function" || !cloud.isConfigured()) {
+      return { ok: false, reason: "no-cloud" };
+    }
+    const auth = cloud.auth;
+    if (!auth || typeof auth.isSignedIn !== "function" || !auth.isSignedIn()) {
+      return { ok: false, reason: "signed-out" };
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return { ok: false, reason: "offline" };
+    }
+    try {
+      const token = await auth.ensureToken();
+      const gymId = cloud.config.gymId;
+      const globalDoc = await cloud.rest.getDoc(APP_CONFIG_DOC, token);
+      if (!globalDoc || !globalDoc.exists) {
+        return { ok: false, reason: "missing" };
+      }
+      let merged = { ...globalDoc.fields };
+      // تجاوز اختياري لسلسلة واحدة: لا يُفشل القراءة إن غاب أو كان تالفًا
+      try {
+        const overrideDoc = await cloud.rest.getDoc(`gyms/${gymId}/meta/config`, token);
+        if (overrideDoc && overrideDoc.exists && overrideDoc.fields && typeof overrideDoc.fields === "object") {
+          merged = { ...merged, ...overrideDoc.fields };
+        }
+      } catch (err) {
+      }
+      const normalized = normalizeAppConfig(merged);
+      if (!normalized) return { ok: false, reason: "invalid" };
+      const cached = await readCachedAppConfig(ctx2.storage);
+      if (!shouldApplyConfig(cached, normalized)) {
+        return { ok: true, applied: false, reason: "not-newer", config: cached };
+      }
+      await saveCachedAppConfig(ctx2.storage, normalized);
+      return { ok: true, applied: true, config: normalized };
+    } catch (err) {
+      return { ok: false, reason: "error", message: err && err.message ? err.message : String(err) };
+    }
+  }
+  /** صفحة قسم مخصص: قوالب جاهزة فقط، لا كود قادم من الشبكة */
+  async function renderCustomSection(ctx2, params) {
+    const config = ctx2.appConfig || defaultAppConfig();
+    const id = String(params && params[0] || "");
+    const section = (config.customSections || []).find((s) => s.id === id && s.enabled !== false);
+    if (!section) {
+      return page({ title: "قسم غير متاح", children: [card({ title: "هذا القسم غير متاح", children: [el("p", { class: "muted", text: "لم يعد هذا القسم منشورًا من إدارة التطبيق." })] })] });
+    }
+    return page({
+      title: section.label,
+      subtitle: "قسم من إعدادات التطبيق",
+      children: section.items.map((item) => card({
+        title: item.title || section.label,
+        children: item.body ? [el("p", { class: "small", text: item.body, style: { whiteSpace: "pre-wrap", lineHeight: "1.9" } })] : []
+      }))
+    });
+  }
+  var module_custom = {
+    id: "custom",
+    title: "أقسام إضافية",
+    icon: "📄",
+    order: 90,
+    nav: [],
+    routes: [{ path: "custom", title: "قسم", render: renderCustomSection }],
+    register() {
+    }
+  };
+
   // ../energy-gym/js/core/registry.js
   var ModuleRegistry = class {
     constructor() {
@@ -4006,18 +4259,31 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     all() {
       return this.modules.slice();
     }
-    /** عناصر التنقل المتاحة لدور المستخدم */
-    navFor(session, can2) {
+    /**
+     * عناصر التنقل المتاحة لدور المستخدم، بعد تطبيق إعدادات المطوّر:
+     * إظهار/إخفاء الوحدة، الاسم المعروض، الترتيب، والقيود حسب الباقة.
+     * السوبر أدمن يرى كل شيء دائمًا، مهما قال الإعدادات.
+     */
+    navFor(session, can2, config = null, licenseState = null) {
       const items = [];
+      const owner = !!(session && session.role && session.role.key === "super_admin");
       for (const mod of this.modules) {
+        const entry = config && config.modules ? config.modules[mod.id] : null;
+        if (!owner && config && !moduleAllowedByConfig(config, mod.id, licenseState)) continue;
         for (const item of mod.nav) {
           if (Array.isArray(item.hideFor) && session && session.role && item.hideFor.includes(session.role.key)) continue;
           if (Array.isArray(item.onlyFor) && !(session && session.role && item.onlyFor.includes(session.role.key))) continue;
           if (!item.permission || can2(session, item.permission)) {
-            items.push({ ...item, moduleId: mod.id });
+            const label = !owner && entry && entry.label ? entry.label : item.label;
+            const order = !owner && entry && Number.isFinite(entry.order) ? entry.order : (mod.order || 100);
+            items.push({ ...item, label, moduleId: mod.id, order });
           }
         }
       }
+      if (!owner && config) {
+        for (const extra of configNavExtras(config)) items.push(extra);
+      }
+      items.sort((a, b) => (Number(a.order) || 100) - (Number(b.order) || 100));
       return items;
     }
     /** مطابقة المسار: أول مقطع في الهاش */
@@ -4028,8 +4294,8 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       if (!route) return null;
       return { route, module: this.get(route.moduleId), params: rest.filter(Boolean), path: clean };
     }
-    defaultRoute(session, can2) {
-      const nav = this.navFor(session, can2);
+    defaultRoute(session, can2, config = null, licenseState = null) {
+      const nav = this.navFor(session, can2, config, licenseState);
       if (!nav.length) return "";
       const roleKey = session && session.role ? session.role.key : "";
       const preferred = nav.find((item) => Array.isArray(item.defaultFor) && item.defaultFor.includes(roleKey));
@@ -4450,7 +4716,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       this.navHost = el("nav", { class: "nav" });
       this.main = el("main", { class: "view", id: "view" });
       this.licenseHost = el("div", { class: "license-host" });
-      const navItems = this.registry.navFor(session, can);
+      const navItems = this.registry.navFor(session, can, this.ctx.appConfig, this.ctx.licenseState);
       this.navItems = navItems;
       for (const item of navItems) {
         this.navHost.appendChild(el("a", {
@@ -4501,11 +4767,21 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       document.body.appendChild(this.bottomNav);
       this.updateStatus();
     }
-    /** شريط هادئ في آخر 7 أيام فقط — لا يظهر شيء قبل ذلك */
+    /** شريط هادئ في آخر 7 أيام + إعلان المطوّر — لا يظهر شيء إن لم يكن هناك ما يُقال */
     renderLicenseBanner() {
       const host = this.licenseHost;
       if (!host) return;
       host.replaceChildren();
+      const cfg = this.ctx.appConfig;
+      const ann = cfg && cfg.announcement;
+      if (ann && ann.enabled && (ann.title || ann.body) && !isSuperAdmin(this.ctx.session)) {
+        host.appendChild(el("div", { class: `license-banner tone-${ann.tone || "info"}` }, [
+          el("span", {}, [
+            ann.title ? el("strong", { text: ann.title + " — " }) : null,
+            el("span", { text: ann.body })
+          ])
+        ]));
+      }
       const state = this.ctx.licenseState || {};
       const days = state.daysLeft;
       if (state.blocked || days === null || days === undefined || days > LICENSE_WARN_DAYS) return;
@@ -4663,7 +4939,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       if (!this.ctx.session) return;
       const match = this.registry.match(window.location.hash);
       if (!match) {
-        const fallback = this.registry.defaultRoute(this.ctx.session, can);
+        const fallback = this.registry.defaultRoute(this.ctx.session, can, this.ctx.appConfig, this.ctx.licenseState);
         window.location.hash = `#/${fallback}`;
         return this.renderRoute();
       }
@@ -4673,8 +4949,22 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
         return;
       }
       if (!isPlayerSession(this.ctx.session) && module.id === "my") {
-        const fallbackPath = this.registry.defaultRoute(this.ctx.session, can);
+        const fallbackPath = this.registry.defaultRoute(this.ctx.session, can, this.ctx.appConfig, this.ctx.licenseState);
         window.location.hash = `#/${fallbackPath || "dashboard"}`;
+        return;
+      }
+      const appConfig = this.ctx.appConfig || null;
+      // وضع الصيانة: يوقف الشاشات كلها لغير المالك، ويبقى المالك قادرًا على العمل والتصحيح
+      if (appConfig && appConfig.maintenance && appConfig.maintenance.enabled && !isSuperAdmin(this.ctx.session)) {
+        this.currentPath = route.path;
+        this.setActiveNav(route.path);
+        this.main.classList.remove("loading");
+        clear(this.main);
+        this.main.appendChild(el("div", { class: "card" }, [
+          el("h2", { text: "التطبيق في وضع الصيانة" }),
+          el("p", { class: "muted", text: appConfig.maintenance.message || "نعمل على تحديث النظام. بياناتك محفوظة على جهازك، وسيعود التطبيق للعمل بعد قليل." })
+        ]));
+        window.scrollTo({ top: 0 });
         return;
       }
       this.currentPath = route.path;
@@ -4687,6 +4977,17 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       // حتى لو كُتب في شريط العنوان مباشرة، وحتى لو نسي أحد الشاشات فحص الصلاحية داخلها.
       const navEntry = (module.nav || []).find((item) => item.path === route.path);
       const requiredPermission = route.permission || (navEntry ? navEntry.permission : null);
+      // حراسة الإعدادات عن بعد: شاشة أوقفها المطوّر لا تُفتح حتى لو كُتب مسارها في شريط العنوان.
+      // السوبر أدمن مستثنى دائمًا.
+      if (appConfig && module && !isSuperAdmin(this.ctx.session) && !moduleAllowedByConfig(appConfig, module.id, this.ctx.licenseState)) {
+        this.main.classList.remove("loading");
+        this.main.appendChild(el("div", { class: "card" }, [
+          el("h2", { text: "هذه الشاشة غير متاحة حاليًا" }),
+          el("p", { class: "muted", text: "أوقفها مدير النظام مؤقتًا. بياناتك سليمة ولم يتغيّر شيء فيها." })
+        ]));
+        window.scrollTo({ top: 0 });
+        return;
+      }
       if (requiredPermission && !can(this.ctx.session, requiredPermission)) {
         this.main.classList.remove("loading");
         this.main.appendChild(el("div", { class: "card" }, [
@@ -11100,8 +11401,35 @@ var module_default5 = {
           el("div", { class: "row-actions" }, [refreshLicBtn])
         ]
       });
+      const cfgNow = ctx2.appConfig || defaultAppConfig();
+      const enabledModules = Object.keys(cfgNow.modules || {}).filter((id) => cfgNow.modules[id].enabled !== false).length;
+      const refreshCfgBtn = btn({ label: "تحديث إعدادات التطبيق", variant: "primary small", onClick: async (event) => {
+        const button = event && event.currentTarget ? event.currentTarget : null;
+        if (button) button.disabled = true;
+        const result = await ctx2.refreshAppConfig({ silent: false });
+        if (button) button.disabled = false;
+        const message = result && result.ok
+          ? (result.applied ? "تم تحديث إعدادات التطبيق" : "الإعدادات محدَّثة بالفعل (لا نسخة أحدث)")
+          : (result && result.reason === "missing" ? "لا توجد إعدادات عامة منشورة بعد" : "تعذر تحديث الإعدادات — العامل بها هو المحفوظة على الجهاز");
+        toast(message, result && result.ok ? "success" : "warn");
+        shell2.refresh();
+      } });
+      const configCard = card({
+        title: "إعدادات التطبيق عن بعد",
+        subtitle: cfgNow.configVersion ? `النسخة ${cfgNow.configVersion} — ${cfgNow.source === "cloud" ? "من السحابة" : "محفوظة على الجهاز"}` : "لا توجد إعدادات منشورة — التطبيق يعمل بكل الشاشات",
+        children: [
+          el("div", { class: "grid cols-3" }, [
+            kv("الوحدات المفعّلة", `${enabledModules} / ${Object.keys(cfgNow.modules || {}).length}`),
+            kv("وضع الصيانة", cfgNow.maintenance && cfgNow.maintenance.enabled ? "مفعّل" : "متوقف"),
+            kv("أقسام مضافة", String((cfgNow.customSections || []).length))
+          ]),
+          el("p", { class: "muted small", text: "الإعدادات تُقرأ مرة عند فتح التطبيق ومرة بهذا الزر، وتُخزَّن على الجهاز لتعمل بلا إنترنت. السوبر أدمن يرى كل الشاشات دائمًا مهما كانت الإعدادات." }),
+          el("div", { class: "row-actions" }, [refreshCfgBtn])
+        ]
+      });
       host.replaceChildren(
         licenseCard,
+        configCard,
         card({
           title: "حول النظام",
           children: [
@@ -11623,7 +11951,7 @@ var module_default5 = {
   };
 
   // ../energy-gym/js/app.js
-  var MODULES = [module_default, module_default2, module_default3, module_default4, module_default5, module_default6, module_default7, module_default8, module_default9, module_default10, module_my];
+  var MODULES = [module_default, module_default2, module_default3, module_default4, module_default5, module_default6, module_default7, module_default8, module_default9, module_default10, module_my, module_custom];
   var SESSION_KEY = "energygym.session";
   var SESSION_TTL_HOURS = 12;
   var ctx = null;
@@ -11692,6 +12020,15 @@ var module_default5 = {
     shell.start();
     if (ctx.licenseState && ctx.licenseState.blocked) showLicensePaywall(ctx, shell);
     // قراءة واحدة للترخيص عند فتح التطبيق: تُصحّح التجربة المحلية أو تُبطل الاشتراك
+    // قراءة واحدة لإعدادات التطبيق عند الفتح: لا تُطبَّق إلا نسخة أحدث من المحفوظة
+    if (ctx.cloud && ctx.cloud.auth && typeof ctx.cloud.auth.isSignedIn === "function" && ctx.cloud.auth.isSignedIn()) {
+      ctx.refreshAppConfig({ silent: true }).then((result) => {
+        if (!shell || !result || !result.applied) return;
+        toast("تم تحديث إعدادات التطبيق", "default");
+        shell.renderLayout();
+        shell.renderRoute();
+      }).catch(() => {});
+    }
     if (ctx.cloud && ctx.cloud.auth && typeof ctx.cloud.auth.isSignedIn === "function" && ctx.cloud.auth.isSignedIn()) {
       ctx.refreshLicense({ silent: true }).then(() => {
         if (!shell) return;
@@ -11834,6 +12171,7 @@ var module_default5 = {
       ctx = await createContext({ storage: storageOverride || void 0 });
       await ctx.loadSettings();
       await ctx.loadLicense();
+      await ctx.loadAppConfig();
       ctx.registry = moduleRegistry;
       setBootMessage("جارٍ تجهيز الوحدات…");
       await registerAll();
